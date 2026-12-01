@@ -151,6 +151,7 @@ public class PlayerController : MonoBehaviour
         if (handIndex < 0 || handIndex >= cardManager.hand.Count)
         {
             Debug.LogWarning("[Player] 손패에 " + handIndex + "번 카드가 없다.");
+            BattleLog.Add("손패에 그 카드가 없습니다.");   // 화면 로그
             return false;
         }
         CardInstance card = cardManager.hand[handIndex];   // 손패의 카드 한 장 (강화 상태 포함)
@@ -160,6 +161,7 @@ public class PlayerController : MonoBehaviour
         if (card.Type == CardType.Buff && card.StatusEffect == StatusEffectType.None)
         {
             Debug.LogWarning("[Player] '" + card.Name + "': Buff 카드에 Status Effect가 지정되지 않았다. (카드 데이터 확인)");
+            BattleLog.Add("카드 데이터 오류: " + card.Name + "에 효과가 지정되지 않았습니다.");   // 화면 로그
             return false;
         }
 
@@ -167,6 +169,7 @@ public class PlayerController : MonoBehaviour
         if (card.Type == CardType.Buff && card.TargetType != TargetType.Self && CountTargets(targets) == 0)
         {
             Debug.LogWarning("[Player] '" + card.Name + "': 적에게 거는 카드는 대상이 필요하다.");
+            BattleLog.Add("사용할 수 있는 대상이 없습니다. (" + card.Name + ")");   // 화면 로그
             return false;
         }
 
@@ -174,6 +177,7 @@ public class PlayerController : MonoBehaviour
         if (card.Type == CardType.Attack && card.TargetType == TargetType.Self)
         {
             Debug.LogWarning("[Player] '" + card.Name + "': 공격 카드는 자신을 대상으로 할 수 없다. (카드 데이터의 Target Type 확인)");
+            BattleLog.Add("카드 데이터 오류: 공격 카드는 자신을 대상으로 할 수 없습니다. (" + card.Name + ")");   // 화면 로그
             return false;
         }
 
@@ -181,6 +185,7 @@ public class PlayerController : MonoBehaviour
         if (card.Type == CardType.Attack && CountTargets(targets) == 0)
         {
             Debug.LogWarning("[Player] 공격 카드는 대상이 필요하다.");
+            BattleLog.Add("사용할 수 있는 대상이 없습니다. (" + card.Name + ")");   // 화면 로그
             return false;
         }
 
@@ -188,6 +193,7 @@ public class PlayerController : MonoBehaviour
         if (!TrySpendEnergy(card.Cost))
         {
             Debug.Log("[Player] 에너지 부족 - '" + card.Name + "' (비용 " + card.Cost + ") / 현재 에너지 " + energy);
+            BattleLog.Add("에너지가 부족합니다. (" + card.Name + " 비용 " + card.Cost + ", 현재 에너지 " + energy + ")");   // 화면 로그
             return false;
         }
 
@@ -220,6 +226,8 @@ public class PlayerController : MonoBehaviour
                     int hpLost = target.TakeDamage(damage);
                     Debug.Log("[Player] 공격 " + damage + BonusText(card.Value, damage) + " → " + TargetName(target)
                               + " 체력 -" + hpLost + " (남은 체력 " + target.currentHp + ", 남은 방어도 " + target.block + ")");
+                    BattleLog.Add("플레이어가 " + card.Name + " 사용: " + TargetName(target) + "에게 피해 " + damage
+                                  + BlockedText(damage, hpLost));   // 화면 로그
                 }
                 break;
 
@@ -234,13 +242,17 @@ public class PlayerController : MonoBehaviour
                 int blockGain = combatant.GetFinalBlock(card.Value);   // 강화된 카드면 강화 수치가 기본값
                 combatant.GainBlock(blockGain);
                 Debug.Log("[Player] 방어도 +" + blockGain + BonusText(card.Value, blockGain) + " → 현재 방어도 " + combatant.block);
+                BattleLog.Add("플레이어가 " + card.Name + " 사용: 방어도 " + blockGain + " 획득");   // 화면 로그
                 break;
 
             case CardType.Buff:
                 // 상태 효과를 건다. 수치 = 카드 수치(강화 시 강화 수치), 지속시간 = 카드의 지속시간(강화해도 그대로)
                 if (card.TargetType == TargetType.Self)
                 {
-                    combatant.ApplyStatus(card.StatusEffect, card.Value, card.Duration);   // 자신에게 (집중, 견고)
+                    bool applied = combatant.ApplyStatus(card.StatusEffect, card.Value, card.Duration);   // 자신에게 (집중, 견고)
+                    // 화면 로그: 재적용이면 기존 수치가 유지되므로, 카드 수치가 아니라 실제로 걸린 효과를 보여 준다.
+                    BattleLog.Add("플레이어가 " + card.Name + " 사용: "
+                                  + (applied ? combatant.GetStatusText(card.StatusEffect) : "효과 없음"));
                 }
                 else
                 {
@@ -249,7 +261,9 @@ public class PlayerController : MonoBehaviour
                     {
                         if (target != null)
                         {
-                            target.ApplyStatus(card.StatusEffect, card.Value, card.Duration);
+                            bool applied = target.ApplyStatus(card.StatusEffect, card.Value, card.Duration);
+                            BattleLog.Add("플레이어가 " + card.Name + " 사용: " + TargetName(target) + " "
+                                          + (applied ? target.GetStatusText(card.StatusEffect) : "효과 없음"));   // 화면 로그
                         }
                     }
                 }
@@ -265,6 +279,7 @@ public class PlayerController : MonoBehaviour
                 }
                 int drawn = cardManager.DrawCards(card.Value);   // 반환값 = 뽑기 더미에서 실제로 꺼낸 장수
                 Debug.Log("[Player] '" + card.Name + "': 카드 " + card.Value + "장 드로우 (뽑기 더미에서 꺼낸 카드 " + drawn + "장)");
+                BattleLog.Add("플레이어가 " + card.Name + " 사용: 카드 " + card.Value + "장 드로우");   // 화면 로그
                 break;
         }
     }
@@ -278,6 +293,13 @@ public class PlayerController : MonoBehaviour
         }
         int diff = finalValue - baseValue;
         return " (기본 " + baseValue + ", 보정 " + (diff >= 0 ? "+" : "") + diff + ")";
+    }
+
+    /// <summary>화면 로그용: 방어도에 막힌 피해가 있으면 " (방어도로 3 막음)", 없으면 빈 문자열</summary>
+    private string BlockedText(int damage, int hpLost)
+    {
+        int blocked = damage - hpLost;
+        return (blocked > 0) ? " (방어도로 " + blocked + " 막음)" : "";
     }
 
     /// <summary>로그에 쓸 대상 이름</summary>

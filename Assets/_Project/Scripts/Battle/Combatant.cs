@@ -224,8 +224,19 @@ public class Combatant
             {
                 statusEffects.RemoveAt(i);
                 Debug.Log("[효과] " + ownerName + ": " + effect.ToShortText() + " 만료");
+                BattleLog.Add(ownerName + "의 " + StatusEffect.GetDisplayName(effect.type) + " 효과 만료");   // 화면 로그
             }
         }
+    }
+
+    /// <summary>
+    /// type 종류의 효과가 지금 어떤 상태인지 "공격력 증가 +2 (2턴)" 형태로 돌려준다. 없으면 "효과 없음".
+    /// (Phase 5-A 화면 로그용: 재적용 시 기존 수치가 유지되므로 카드 수치가 아니라 실제로 걸린 값을 보여 준다)
+    /// </summary>
+    public string GetStatusText(StatusEffectType type)
+    {
+        StatusEffect effect = FindStatus(type);
+        return (effect != null) ? effect.ToTurnText() : "효과 없음";
     }
 
     /// <summary>모든 상태 효과를 지운다. (전투 시작·종료 시)</summary>

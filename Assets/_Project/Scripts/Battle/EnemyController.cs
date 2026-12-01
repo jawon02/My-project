@@ -130,12 +130,16 @@ public class EnemyController : MonoBehaviour
                     Debug.Log("[Enemy] " + GetName() + " " + GetPreviewText(action)
                               + " → 플레이어 체력 -" + hpLost + " (남은 체력 " + playerTarget.currentHp
                               + ", 남은 방어도 " + playerTarget.block + ")");
+                    int blocked = finalValue - hpLost;   // 화면 로그: 방어도에 막힌 피해
+                    BattleLog.Add(GetLabel() + "의 공격: 플레이어에게 피해 " + finalValue
+                                  + (blocked > 0 ? " (방어도로 " + blocked + " 막음)" : ""));
                 }
                 break;
 
             case EnemyActionType.Defend:
                 combatant.GainBlock(finalValue);
                 Debug.Log("[Enemy] " + GetName() + " " + GetPreviewText(action) + " → 현재 방어도 " + combatant.block);
+                BattleLog.Add(GetLabel() + "의 방어: 방어도 " + finalValue + " 획득");   // 화면 로그
                 break;
 
             case EnemyActionType.SelfBuff:
@@ -144,6 +148,11 @@ public class EnemyController : MonoBehaviour
                 if (combatant.ApplyStatus(action.statusEffect, action.value, action.duration))
                 {
                     skipTick = action.statusEffect;
+                    BattleLog.Add(GetLabel() + "의 자기 강화: " + combatant.GetStatusText(action.statusEffect));   // 화면 로그
+                }
+                else
+                {
+                    BattleLog.Add(GetLabel() + "의 자기 강화: 효과 없음");   // 화면 로그 (수치·지속시간 0)
                 }
                 break;
 
@@ -153,12 +162,15 @@ public class EnemyController : MonoBehaviour
                     if (buffTarget == null)
                     {
                         Debug.Log("[Enemy] " + GetName() + " 아군 강화 → " + NoTargetPreview + " - 행동 생략");
+                        BattleLog.Add(GetLabel() + "의 아군 강화: 대상 없음 (생략)");   // 화면 로그
                     }
                     else
                     {
                         Debug.Log("[Enemy] " + GetName() + " " + previewText);
                         // 대상의 지속시간은 대상 자신의 행동이 끝날 때 줄어든다. (기존 규칙 그대로)
-                        buffTarget.combatant.ApplyStatus(action.statusEffect, action.value, action.duration);
+                        bool applied = buffTarget.combatant.ApplyStatus(action.statusEffect, action.value, action.duration);
+                        BattleLog.Add(GetLabel() + "의 아군 강화: " + buffTarget.GetLabel() + " "
+                                      + (applied ? buffTarget.combatant.GetStatusText(action.statusEffect) : "효과 없음"));   // 화면 로그
                     }
                 }
                 break;
@@ -169,6 +181,7 @@ public class EnemyController : MonoBehaviour
                     if (healTarget == null)
                     {
                         Debug.Log("[Enemy] " + GetName() + " 아군 회복 → " + NoTargetPreview + " - 행동 생략");
+                        BattleLog.Add(GetLabel() + "의 아군 회복: 대상 없음 (생략)");   // 화면 로그
                     }
                     else
                     {
@@ -177,6 +190,8 @@ public class EnemyController : MonoBehaviour
                         Debug.Log("[Enemy] " + GetName() + " " + previewText
                                   + " → 실제 회복 " + (healTarget.combatant.currentHp - hpBefore)
                                   + " (체력 " + healTarget.combatant.currentHp + "/" + healTarget.combatant.maxHp + ")");
+                        BattleLog.Add(GetLabel() + "의 아군 회복: " + healTarget.GetLabel() + " 체력 +"
+                                      + (healTarget.combatant.currentHp - hpBefore));   // 화면 로그
                     }
                 }
                 break;

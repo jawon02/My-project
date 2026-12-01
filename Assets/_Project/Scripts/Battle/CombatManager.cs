@@ -173,6 +173,7 @@ public class CombatManager : MonoBehaviour
             return;
         }
 
+        BattleLog.Clear();           // 화면 로그는 전투마다 새로 시작
         turnCount = 0;
         player.StartBattle();        // 방어도 0
         cardManager.StartBattle();   // 덱 섞기, 손패/버림 더미 초기화
@@ -206,6 +207,7 @@ public class CombatManager : MonoBehaviour
         RefreshSelection();
 
         Debug.Log("===== 전투 시작 (적 " + livingEnemies.Count + "마리) =====");
+        BattleLog.Add("전투 시작 (적 " + livingEnemies.Count + "마리)");   // 화면 로그
         StartPlayerTurn();
     }
 
@@ -221,6 +223,7 @@ public class CombatManager : MonoBehaviour
         turnCount++;
         state = BattleState.PlayerTurn;
         Debug.Log("----- 플레이어 턴 " + turnCount + " 시작 -----");
+        BattleLog.Add("플레이어 턴 " + turnCount);   // 화면 로그
 
         player.StartTurn();                      // 방어도 초기화 + 에너지 회복
         cardManager.DrawCards(drawPerTurn);      // 카드 드로우
@@ -242,6 +245,7 @@ public class CombatManager : MonoBehaviour
         if (state != BattleState.PlayerTurn)
         {
             Debug.Log("[Combat] 지금은 카드를 낼 수 없다. (상태: " + state + ")");
+            BattleLog.Add("지금은 카드를 낼 수 없습니다.");   // 화면 로그
             return false;
         }
 
@@ -383,6 +387,7 @@ public class CombatManager : MonoBehaviour
     private void RunEnemyTurn()
     {
         Debug.Log("----- 적 턴 시작 -----");
+        BattleLog.Add("적 턴");   // 화면 로그
 
         // 행동 도중 리스트가 바뀌어도 안전하도록 복사본으로 순회한다.
         List<EnemyController> actingOrder = new List<EnemyController>(livingEnemies);
@@ -438,6 +443,7 @@ public class CombatManager : MonoBehaviour
             if (enemy != null)
             {
                 Debug.Log("[Combat] " + enemy.data.enemyName + " 처치! (제거됨)");
+                BattleLog.Add(EnemyLabel(enemy) + " 처치!");   // 화면 로그
                 enemy.gameObject.SetActive(false);   // UI가 없으므로 오브젝트를 숨겨서 표시
             }
         }
@@ -454,10 +460,12 @@ public class CombatManager : MonoBehaviour
         if (result == BattleState.Victory)
         {
             Debug.Log("===== 승리! 모든 적을 처치했다. =====");
+            BattleLog.Add("승리! 모든 적을 처치했다.");   // 화면 로그
         }
         else
         {
             Debug.Log("===== 패배... 플레이어 체력이 0이 되었다. =====");
+            BattleLog.Add("패배... 플레이어 체력이 0이 되었다.");   // 화면 로그
         }
     }
 

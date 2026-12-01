@@ -91,4 +91,10 @@ public class StatusEffect
         int signed = SignedAmount;
         return GetDisplayName(type) + " " + (signed >= 0 ? "+" : "") + signed;
     }
+
+    /// <summary>"공격력 감소 -2 (2턴)"처럼 남은 턴까지 붙인 문구. (Phase 5-A 화면 표시·화면 로그용)</summary>
+    public string ToTurnText()
+    {
+        return ToShortText() + " (" + turnsLeft + "턴)";
+    }
 }
