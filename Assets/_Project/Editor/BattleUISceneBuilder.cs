@@ -15,6 +15,12 @@ using UnityEngine.InputSystem.UI;
 /// <summary>
 /// [에디터 전용] 전투 UI 테스트 씬을 자동으로 만들어 주는 메뉴 (Phase 5-A, 5-B에서 클릭 연결 추가).
 /// 5-B: 카드 칸·적 칸에 CombatManager와 칸 번호를 연결하고, 카드 칸에 CanvasGroup(흐리게 표시용)을 붙인다.
+/// 5-C: 승리·패배 패널(다시 시작 버튼)을 만든다.
+///
+/// 메뉴: Tools > Math Roguelike > Build Phase4 Test Scene (Phase 5-C)
+///  4-A·4-B 테스트 구성 씬 Assets/Scenes/BattleUITest_Phase4.unity 를 만든다.
+///  테스트 카드 6종·테스트 적 2종을 Assets/_Project/Data/Test 에 만든다 (이미 있으면 그대로 사용).
+///  재정렬·타격·수비·슬라임은 정식 에셋을 참조만 한다. 플레이어 체력 20은 이 씬의 Player에만 넣는다.
 ///
 /// 메뉴: Tools > Math Roguelike > Build Battle UI Scene
 ///  1) TMP Essential Resources가 있는지 확인 (없으면 안내하고 멈춘다)
@@ -35,6 +41,8 @@ public static class BattleUISceneBuilder
     // 경로와 이름
     // ---------------------------------------------------------------
     private const string ScenePath = "Assets/Scenes/BattleUITest.unity";
+    private const string Phase4ScenePath = "Assets/Scenes/BattleUITest_Phase4.unity";   // Phase 5-C 테스트 구성 씬
+    private const int Phase4PlayerMaxHp = 20;   // 테스트 구성 씬의 Player에만 적용 (패배 화면 확인용, 정식 값 70은 그대로)
 
     private const string FontFolder = "Assets/_Project/Fonts";
     private const string RegularTtfPath = FontFolder + "/NotoSansKR-Regular.ttf";
@@ -44,6 +52,8 @@ public static class BattleUISceneBuilder
 
     private const string CardFolder = "Assets/_Project/Data/Cards";
     private const string EnemyFolder = "Assets/_Project/Data/Enemies";
+    private const string DataFolder = "Assets/_Project/Data";
+    private const string TestFolder = DataFolder + "/Test";   // 테스트 전용 카드·적 (정식 폴더와 분리)
 
     private const string BattleRootName = "[Battle]";
     private const string UIRootName = "[BattleUI]";
@@ -65,41 +75,16 @@ public static class BattleUISceneBuilder
     // 메뉴 1: 씬 만들기
     // ---------------------------------------------------------------
 
+    /// <summary>기본 구성: 정식 시작 덱 10장, 슬라임 2마리, 플레이어 체력 70 (PlayerController 기본값)</summary>
     [MenuItem("Tools/Math Roguelike/Build Battle UI Scene")]
     public static void BuildBattleUIScene()
     {
-        if (EditorApplication.isPlaying)
+        if (!CanBuild("Build Battle UI Scene"))
         {
-            EditorUtility.DisplayDialog("Build Battle UI Scene", "Play 모드를 끈 다음 다시 실행해 주세요.", "확인");
             return;
         }
 
-        // 1) TMP Essential Resources 확인
-        if (Resources.Load<TMP_Settings>("TMP Settings") == null)
-        {
-            EditorUtility.DisplayDialog("TMP Essential Resources 필요",
-                "TextMeshPro 기본 리소스가 아직 없습니다.\n\n" +
-                "Window > TextMeshPro > Import TMP Essential Resources 를 눌러 Import한 뒤\n" +
-                "이 메뉴를 다시 실행해 주세요.", "확인");
-            return;
-        }
-
-        // 2) 폰트 에셋 (없으면 만들고, 있으면 그대로 사용)
-        regularFont = GetOrCreateFontAsset(RegularTtfPath, RegularFontAssetPath);
-        boldFont = GetOrCreateFontAsset(BoldTtfPath, BoldFontAssetPath);
-        if (regularFont == null)
-        {
-            EditorUtility.DisplayDialog("폰트 없음",
-                "한글 폰트를 찾을 수 없습니다.\n" + RegularTtfPath + "\n\n" +
-                "Project 창에서 NotoSansKR-Regular.ttf 가 위 위치에 있는지 확인해 주세요.", "확인");
-            return;
-        }
-        if (boldFont == null)
-        {
-            boldFont = regularFont;   // Bold가 없으면 Regular로 대신한다
-        }
-
-        // 3) 전투 데이터 에셋 불러오기 (SampleScene과 같은 구성)
+        // 전투 데이터 에셋 불러오기 (SampleScene과 같은 구성)
         List<CardData> startingDeck = LoadStartingDeck();
         EnemyData slime = AssetDatabase.LoadAssetAtPath<EnemyData>(EnemyFolder + "/Slime.asset");
         if (startingDeck == null || slime == null)
@@ -108,22 +93,124 @@ public static class BattleUISceneBuilder
             return;
         }
 
-        // 4) 씬 열기 (지금 열린 씬에 저장 안 한 변경이 있으면 저장할지 먼저 묻는다)
+        // playerMaxHp = 0 → PlayerController 기본값(70)을 그대로 쓴다
+        BuildScene(ScenePath, startingDeck, new List<EnemyData> { slime, slime }, 0);
+    }
+
+    /// <summary>
+    /// 4-A·4-B 테스트 구성 (Phase 5-C): 테스트 덱 9장(각 1장), 아군 테스트 적·주술사·슬라임, 플레이어 체력 20.
+    /// 테스트 카드·적 에셋은 Data/Test에 만든다 (이미 있으면 그대로 사용). 정식 시작 덱·정식 데이터는 건드리지 않는다.
+    /// </summary>
+    [MenuItem("Tools/Math Roguelike/Build Phase4 Test Scene")]
+    public static void BuildPhase4TestScene()
+    {
+        if (!CanBuild("Build Phase4 Test Scene"))
+        {
+            return;
+        }
+
+        // 기존 정식 에셋 재사용 (새로 만들지 않는다)
+        CardData strike = LoadCard("Strike");
+        CardData guard = LoadCard("Guard");
+        CardData reorder = LoadCard("TestSpecial");   // 재정렬
+        EnemyData slime = AssetDatabase.LoadAssetAtPath<EnemyData>(EnemyFolder + "/Slime.asset");
+        if (strike == null || guard == null || reorder == null || slime == null)
+        {
+            EditorUtility.DisplayDialog("데이터 없음", "정식 카드 또는 슬라임 에셋을 찾지 못했습니다. 콘솔 에러를 확인해 주세요.", "확인");
+            return;
+        }
+
+        // 테스트 전용 에셋 (Data/Test, 없을 때만 생성)
+        EnsureTestFolder();
+        CardData focus = GetOrCreateTestCard("Test_Focus", "집중", CardType.Buff, TargetType.Self, 2, 3, StatusEffectType.AttackUp, 2);
+        CardData weaken = GetOrCreateTestCard("Test_Weaken", "약화", CardType.Buff, TargetType.SingleEnemy, 2, 3, StatusEffectType.AttackDown, 2);
+        CardData sturdy = GetOrCreateTestCard("Test_Sturdy", "견고", CardType.Buff, TargetType.Self, 2, 3, StatusEffectType.DefenseUp, 2);
+        CardData crack = GetOrCreateTestCard("Test_Crack", "균열", CardType.Buff, TargetType.SingleEnemy, 2, 3, StatusEffectType.DefenseDown, 2);
+        CardData sweep = GetOrCreateTestCard("Test_Sweep", "휩쓸기", CardType.Attack, TargetType.AllEnemies, 4, 6, StatusEffectType.None, 0);
+        CardData randomShot = GetOrCreateTestCard("Test_RandomShot", "난사", CardType.Attack, TargetType.RandomEnemy, 7, 10, StatusEffectType.None, 0);
+
+        EnemyData allyTest = GetOrCreateTestEnemy("Test_AllyEnemy", "아군 테스트 적", 20, new List<EnemyActionData>
+        {
+            MakeAction(EnemyActionType.Attack, 5, StatusEffectType.None, 0)
+        });
+        EnemyData shaman = GetOrCreateTestEnemy("Test_Shaman", "주술사", 30, new List<EnemyActionData>
+        {
+            MakeAction(EnemyActionType.SelfBuff, 2, StatusEffectType.AttackUp, 2),
+            MakeAction(EnemyActionType.Attack, 4, StatusEffectType.None, 0),
+            MakeAction(EnemyActionType.AllyBuff, 2, StatusEffectType.AttackUp, 2),
+            MakeAction(EnemyActionType.AllyHeal, 6, StatusEffectType.None, 0)
+        });
+        AssetDatabase.SaveAssets();
+
+        // 테스트 덱 9장 (각 1장). 이 씬의 CardManager에만 들어가므로 정식 시작 덱은 바뀌지 않는다.
+        List<CardData> testDeck = new List<CardData>
+        {
+            focus, weaken, sturdy, crack, sweep, randomShot, reorder, strike, guard
+        };
+        // 적 배치 = 행동 순서: 아군 테스트 적 → 주술사 → 슬라임
+        List<EnemyData> testEnemies = new List<EnemyData> { allyTest, shaman, slime };
+
+        BuildScene(Phase4ScenePath, testDeck, testEnemies, Phase4PlayerMaxHp);
+    }
+
+    /// <summary>메뉴 공통 준비: Play 모드 확인, TMP 리소스 확인, 폰트 에셋 준비. 실패하면 안내하고 false.</summary>
+    private static bool CanBuild(string menuName)
+    {
+        if (EditorApplication.isPlaying)
+        {
+            EditorUtility.DisplayDialog(menuName, "Play 모드를 끈 다음 다시 실행해 주세요.", "확인");
+            return false;
+        }
+
+        // TMP Essential Resources 확인
+        if (Resources.Load<TMP_Settings>("TMP Settings") == null)
+        {
+            EditorUtility.DisplayDialog("TMP Essential Resources 필요",
+                "TextMeshPro 기본 리소스가 아직 없습니다.\n\n" +
+                "Window > TextMeshPro > Import TMP Essential Resources 를 눌러 Import한 뒤\n" +
+                "이 메뉴를 다시 실행해 주세요.", "확인");
+            return false;
+        }
+
+        // 폰트 에셋 (없으면 만들고, 있으면 그대로 사용)
+        regularFont = GetOrCreateFontAsset(RegularTtfPath, RegularFontAssetPath);
+        boldFont = GetOrCreateFontAsset(BoldTtfPath, BoldFontAssetPath);
+        if (regularFont == null)
+        {
+            EditorUtility.DisplayDialog("폰트 없음",
+                "한글 폰트를 찾을 수 없습니다.\n" + RegularTtfPath + "\n\n" +
+                "Project 창에서 NotoSansKR-Regular.ttf 가 위 위치에 있는지 확인해 주세요.", "확인");
+            return false;
+        }
+        if (boldFont == null)
+        {
+            boldFont = regularFont;   // Bold가 없으면 Regular로 대신한다
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 씬을 열거나 새로 만들고, 이 메뉴가 만드는 루트 오브젝트를 지운 뒤 다시 만들어 저장한다. (두 메뉴 공용)
+    /// playerMaxHp: 0이면 PlayerController 기본값을 그대로 쓰고, 0보다 크면 이 씬의 Player에만 그 값을 넣는다.
+    /// </summary>
+    private static void BuildScene(string scenePath, List<CardData> deck, List<EnemyData> enemyDatas, int playerMaxHp)
+    {
+        // 씬 열기 (지금 열린 씬에 저장 안 한 변경이 있으면 저장할지 먼저 묻는다)
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
         {
             return;   // 사용자가 취소
         }
         Scene scene;
-        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) != null)
+        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath) != null)
         {
-            scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
         }
         else
         {
             scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
         }
 
-        // 5) 이 메뉴가 만든 오브젝트가 이미 있으면 지운다 (중복 방지)
+        // 이 메뉴가 만든 오브젝트가 이미 있으면 지운다 (중복 방지)
         foreach (GameObject root in scene.GetRootGameObjects())
         {
             if (root.name == BattleRootName || root.name == UIRootName || root.name == EventSystemName)
@@ -132,12 +219,12 @@ public static class BattleUISceneBuilder
             }
         }
 
-        // 6) 만들기
-        CombatManager combat = BuildBattleObjects(startingDeck, slime);
+        // 만들기
+        CombatManager combat = BuildBattleObjects(deck, enemyDatas, playerMaxHp);
         GameObject canvas = BuildCanvas(combat);
         BuildEventSystem();
 
-        // 7) 키보드 충돌 방지: 모든 버튼·Selectable의 Navigation을 None으로 (방향키·Tab으로 UI가 움직이지 않게)
+        // 키보드 충돌 방지: 모든 버튼·Selectable의 Navigation을 None으로 (방향키·Tab으로 UI가 움직이지 않게, 꺼진 결과 패널 버튼 포함)
         foreach (Selectable selectable in canvas.GetComponentsInChildren<Selectable>(true))
         {
             Navigation nav = selectable.navigation;
@@ -145,11 +232,11 @@ public static class BattleUISceneBuilder
             selectable.navigation = nav;
         }
 
-        // 8) 저장
+        // 저장
         EditorSceneManager.MarkSceneDirty(scene);
-        EditorSceneManager.SaveScene(scene, ScenePath);
+        EditorSceneManager.SaveScene(scene, scenePath);
         Selection.activeGameObject = canvas;
-        Debug.Log("[BattleUISceneBuilder] 완료: " + ScenePath + " (Play를 누르면 전투가 시작된다. 조작은 카드·적·턴 종료 클릭 또는 숫자키 / Space / ← → Tab)");
+        Debug.Log("[BattleUISceneBuilder] 완료: " + scenePath + " (Play를 누르면 전투가 시작된다. 조작은 카드·적·턴 종료 클릭 또는 숫자키 / Space / ← → Tab)");
     }
 
     // ---------------------------------------------------------------
@@ -279,7 +366,79 @@ public static class BattleUISceneBuilder
         return card;
     }
 
-    private static CombatManager BuildBattleObjects(List<CardData> startingDeck, EnemyData enemyData)
+    // ---------------------------------------------------------------
+    // 테스트 전용 에셋 (Data/Test, Phase 5-C)
+    // 이미 있으면 새로 만들지도, 값을 바꾸지도 않는다 → 메뉴를 다시 실행해도 안전
+    // ---------------------------------------------------------------
+
+    private static void EnsureTestFolder()
+    {
+        if (!AssetDatabase.IsValidFolder(TestFolder))
+        {
+            AssetDatabase.CreateFolder(DataFolder, "Test");
+        }
+    }
+
+    /// <summary>테스트 카드 에셋. 수치는 Docs/01 4-A·4-B 확정값 (비용 1). 감소 효과도 value는 양수.</summary>
+    private static CardData GetOrCreateTestCard(string fileName, string cardName, CardType type, TargetType target,
+                                                int value, int upgradedValue, StatusEffectType effect, int duration)
+    {
+        string path = TestFolder + "/" + fileName + ".asset";
+        CardData existing = AssetDatabase.LoadAssetAtPath<CardData>(path);
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        CardData card = ScriptableObject.CreateInstance<CardData>();
+        card.cardName = cardName;
+        card.type = type;
+        card.targetType = target;
+        card.cost = 1;
+        card.value = value;
+        card.upgradedValue = upgradedValue;
+        card.statusEffect = effect;
+        card.duration = duration;
+        card.description = "테스트 전용 카드 (Phase 5-C 메뉴가 생성). 정식 시작 덱에 넣지 않는다.";
+        AssetDatabase.CreateAsset(card, path);
+        Debug.Log("[BattleUISceneBuilder] 테스트 카드 생성: " + path);
+        return card;
+    }
+
+    /// <summary>테스트 적 에셋. 수치는 Docs/01 4-B 확정값.</summary>
+    private static EnemyData GetOrCreateTestEnemy(string fileName, string enemyName, int maxHp, List<EnemyActionData> pattern)
+    {
+        string path = TestFolder + "/" + fileName + ".asset";
+        EnemyData existing = AssetDatabase.LoadAssetAtPath<EnemyData>(path);
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        EnemyData enemy = ScriptableObject.CreateInstance<EnemyData>();
+        enemy.enemyName = enemyName;
+        enemy.maxHp = maxHp;
+        enemy.actionPattern = pattern;
+        AssetDatabase.CreateAsset(enemy, path);
+        Debug.Log("[BattleUISceneBuilder] 테스트 적 생성: " + path);
+        return enemy;
+    }
+
+    private static EnemyActionData MakeAction(EnemyActionType type, int value, StatusEffectType effect, int duration)
+    {
+        EnemyActionData action = new EnemyActionData();
+        action.type = type;
+        action.value = value;
+        action.statusEffect = effect;
+        action.duration = duration;
+        return action;
+    }
+
+    /// <summary>
+    /// [Battle] 오브젝트들을 만든다. enemyDatas 순서 = 화면 왼쪽부터 = 행동 순서.
+    /// playerMaxHp가 0보다 크면 이 씬의 Player 인스펙터 값(startMaxHp)에만 넣는다. (정식 기본값 70은 그대로)
+    /// </summary>
+    private static CombatManager BuildBattleObjects(List<CardData> startingDeck, List<EnemyData> enemyDatas, int playerMaxHp)
     {
         GameObject root = new GameObject(BattleRootName);
 
@@ -290,14 +449,18 @@ public static class BattleUISceneBuilder
         PlayerController player = new GameObject("Player").AddComponent<PlayerController>();
         player.transform.SetParent(root.transform, false);
         player.cardManager = cardManager;
+        if (playerMaxHp > 0)
+        {
+            player.startMaxHp = playerMaxHp;
+        }
 
-        // 적 2마리 (리스트 순서 = 화면 왼쪽부터 = 행동 순서)
+        // 적 (리스트 순서 = 화면 왼쪽부터 = 행동 순서)
         List<EnemyController> enemies = new List<EnemyController>();
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < enemyDatas.Count; i++)
         {
             EnemyController enemy = new GameObject("Enemy_" + (i + 1)).AddComponent<EnemyController>();
             enemy.transform.SetParent(root.transform, false);
-            enemy.data = enemyData;
+            enemy.data = enemyDatas[i];
             enemies.Add(enemy);
         }
 
@@ -396,6 +559,18 @@ public static class BattleUISceneBuilder
         AddVerticalLayout(energyPanel.gameObject, 14, 20);
         ui.energyText = CreateText(energyPanel, "EnergyText", "에너지", 34, TextAlignmentOptions.Center, boldFont);
         ui.endTurnButton = CreateButton(energyPanel, "EndTurnButton", "턴 종료", 30);   // 클릭 연결은 BattleUI.Start()가 한다
+
+        // --- 가운데: 승리·패배 패널 (Phase 5-C) ---
+        // 맨 마지막에 만들어 가장 위에 그려진다. 화면 전체를 덮는 반투명 판(Image)이 클릭을 받아서
+        // 패널이 켜져 있는 동안 뒤의 카드·적·턴 종료 버튼은 눌리지 않는다. 처음에는 꺼 둔다.
+        RectTransform resultPanel = CreatePanel(rootT, "ResultPanel", Vector2.zero, Vector2.one, new Color(0f, 0f, 0f, 0.65f));
+        RectTransform resultBox = CreatePanel(resultPanel, "ResultBox", new Vector2(0.36f, 0.33f), new Vector2(0.64f, 0.67f), new Color(0.14f, 0.16f, 0.22f, 0.98f));
+        AddVerticalLayout(resultBox.gameObject, 40, 30);
+        resultBox.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
+        ui.resultText = CreateText(resultBox, "ResultText", "승리", 80, TextAlignmentOptions.Center, boldFont);
+        ui.restartButton = CreateButton(resultBox, "RestartButton", "다시 시작", 36);   // 클릭 연결은 BattleUI.Start()가 한다
+        ui.resultPanel = resultPanel.gameObject;
+        resultPanel.gameObject.SetActive(false);
 
         return canvasObj;
     }

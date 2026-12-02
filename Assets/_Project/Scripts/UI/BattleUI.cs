@@ -14,6 +14,7 @@ using UnityEngine.UI;
 /// 연결(인스펙터 칸)은 메뉴 Tools > Math Roguelike > Build Battle UI Scene 이 자동으로 채운다.
 /// 클릭 입력 (Phase 5-B): 카드 칸 → CardSlotUI, 적 칸 → EnemySlotUI, 턴 종료 버튼 → 여기서 연결.
 ///  모두 CombatManager의 입력 함수(InputPlayCard / InputSelectEnemy / InputEndTurn)를 부른다. 키보드와 같은 함수다.
+/// 승리·패배 화면 (Phase 5-C): 전투가 끝나면 결과 패널을 켠다. "다시 시작" 버튼 → CombatManager.RestartRun().
 /// </summary>
 public class BattleUI : MonoBehaviour
 {
@@ -45,8 +46,13 @@ public class BattleUI : MonoBehaviour
     public TMP_Text energyText;
     public Button endTurnButton;          // 클릭 → CombatManager.InputEndTurn() (Space와 같은 함수)
 
+    [Header("가운데: 승리·패배 화면 (Phase 5-C)")]
+    public GameObject resultPanel;        // 화면 전체를 덮는 반투명 판. 켜져 있으면 뒤의 카드·적·버튼 클릭을 막는다
+    public TMP_Text resultText;           // "승리" / "패배"
+    public Button restartButton;          // 클릭 → CombatManager.RestartRun() (마우스만. 키보드로는 눌리지 않는다)
+
     // ---------------------------------------------------------------
-    // 턴 종료 버튼 연결 (Phase 5-B)
+    // 버튼 연결 (턴 종료: Phase 5-B / 다시 시작: Phase 5-C)
     // ---------------------------------------------------------------
 
     private void Start()
@@ -54,6 +60,19 @@ public class BattleUI : MonoBehaviour
         if (endTurnButton != null)
         {
             endTurnButton.onClick.AddListener(OnEndTurnClicked);
+        }
+        if (restartButton != null)
+        {
+            restartButton.onClick.AddListener(OnRestartClicked);
+        }
+    }
+
+    /// <summary>다시 시작 버튼 클릭 → 새 런 + 새 전투 (초기화는 로직이 한다)</summary>
+    private void OnRestartClicked()
+    {
+        if (combat != null)
+        {
+            combat.RestartRun();
         }
     }
 
@@ -85,6 +104,25 @@ public class BattleUI : MonoBehaviour
         UpdateEnemies();
         UpdateHand(cards);
         UpdatePiles(cards);
+        UpdateResult();
+    }
+
+    /// <summary>전투가 끝났으면(승리·패배) 결과 패널을 켜고, 아니면 끈다.</summary>
+    private void UpdateResult()
+    {
+        if (resultPanel == null)
+        {
+            return;
+        }
+        bool over = combat.IsBattleOver;
+        if (resultPanel.activeSelf != over)
+        {
+            resultPanel.SetActive(over);
+        }
+        if (over)
+        {
+            SetText(resultText, combat.state == BattleState.Victory ? "승리" : "패배");
+        }
     }
 
     /// <summary>
