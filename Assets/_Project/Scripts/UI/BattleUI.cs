@@ -12,7 +12,8 @@ using UnityEngine.UI;
 /// - 로직(CombatManager 등)은 이 스크립트를 모른다. UI → 로직 방향으로 읽기만 한다.
 ///
 /// 연결(인스펙터 칸)은 메뉴 Tools > Math Roguelike > Build Battle UI Scene 이 자동으로 채운다.
-/// 클릭 입력(카드·적·턴 종료 버튼)은 Phase 5-B에서 연결한다. 지금은 기존 키보드 조작으로 진행한다.
+/// 클릭 입력 (Phase 5-B): 카드 칸 → CardSlotUI, 적 칸 → EnemySlotUI, 턴 종료 버튼 → 여기서 연결.
+///  모두 CombatManager의 입력 함수(InputPlayCard / InputSelectEnemy / InputEndTurn)를 부른다. 키보드와 같은 함수다.
 /// </summary>
 public class BattleUI : MonoBehaviour
 {
@@ -42,7 +43,28 @@ public class BattleUI : MonoBehaviour
 
     [Header("오른쪽 아래: 에너지 / 턴 종료")]
     public TMP_Text energyText;
-    public Button endTurnButton;          // Phase 5-B에서 클릭을 연결한다 (지금은 표시만)
+    public Button endTurnButton;          // 클릭 → CombatManager.InputEndTurn() (Space와 같은 함수)
+
+    // ---------------------------------------------------------------
+    // 턴 종료 버튼 연결 (Phase 5-B)
+    // ---------------------------------------------------------------
+
+    private void Start()
+    {
+        if (endTurnButton != null)
+        {
+            endTurnButton.onClick.AddListener(OnEndTurnClicked);
+        }
+    }
+
+    /// <summary>턴 종료 버튼 클릭. 플레이어 턴이 아니거나 이번 프레임에 이미 처리했으면 로직이 무시한다.</summary>
+    private void OnEndTurnClicked()
+    {
+        if (combat != null)
+        {
+            combat.InputEndTurn();
+        }
+    }
 
     // ---------------------------------------------------------------
     // 매 프레임 화면 갱신
@@ -139,7 +161,9 @@ public class BattleUI : MonoBehaviour
             }
             if (cards != null && i < cards.hand.Count && cards.hand[i] != null)
             {
-                slot.Show(cards.hand[i], i);
+                CardInstance card = cards.hand[i];
+                bool canAfford = combat.player.CanAfford(card.Cost);   // 로직의 판단을 읽기만 한다 (흐리게 표시용)
+                slot.Show(card, i, canAfford, combat.player.combatant);
             }
             else
             {

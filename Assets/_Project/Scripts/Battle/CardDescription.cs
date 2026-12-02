@@ -5,13 +5,72 @@
 /// - 실제 효과를 적용하는 PlayerController.ApplyCardEffect와 "같은 값"(CardInstance의 Type, TargetType,
 ///   Value, StatusEffect, Duration)을 읽으므로, 설명과 실제 효과가 어긋나지 않는다.
 /// - 강화된 카드는 CardInstance.Value가 강화 수치를 돌려주므로 설명에도 강화 수치가 나온다.
-/// - 지금은 플레이어 버프(집중 등)로 바뀌는 최종 수치는 반영하지 않는다. (기본 수치만, 이후 개선)
+/// - Get(card)는 기본 수치만 보여 준다.
+/// - Get(card, user)는 카드를 쓰는 사람(플레이어)의 버프 보정까지 반영한 최종 수치를 보여 준다. (Phase 5-B, Q1)
+///   예) "적 1명에게 피해 8 (기본 6 + 보정 2)"
 ///
 /// 로직 쪽 정적 클래스라서 UI는 결과 문자열만 읽는다.
 /// 새 카드 종류가 생기면 Get()의 switch에 한 칸 추가하면 된다.
 /// </summary>
 public static class CardDescription
 {
+    /// <summary>
+    /// 보정까지 반영한 카드 설명 (Phase 5-B). user = 카드를 쓰는 사람의 Combatant (보통 플레이어).
+    /// - 최종 수치는 실제 전투와 "같은 함수"(Combatant.GetFinalAttack / GetFinalBlock)로 구한다.
+    /// - 보정이 0이면 괄호 없이 기존 Get(card)와 같은 문장이다.
+    /// - 보정 표기: "(기본 6 + 보정 2)" / 음수면 "(기본 6 - 보정 2)"
+    /// - 최소 0 규칙: 기본 6, 보정 -8이면 최종은 Max(0, 6 - 8) = 0 → "피해 0 (기본 6 - 보정 8)"
+    ///   (보정은 줄이지 않고 실제로 걸린 보정 합계를 그대로 보여 준다)
+    /// - 공격·방어 카드만 보정이 붙는다. 강화(Buff)·특수 카드와 데이터 오류 문구는 Get(card)와 같다.
+    /// - user가 null이면 Get(card)와 같다.
+    /// </summary>
+    public static string Get(CardInstance card, Combatant user)
+    {
+        if (user == null || card == null || card.data == null)
+        {
+            return Get(card);
+        }
+
+        int baseValue = card.Value;   // 강화된 카드면 강화 수치가 "기본" 값
+
+        if (card.Type == CardType.Attack)
+        {
+            // 공격 카드 문장 (전체·무작위도 같은 보정: 보정은 공격하는 쪽의 효과로만 정해진다)
+            string prefix;
+            switch (card.TargetType)
+            {
+                case TargetType.SingleEnemy: prefix = "적 1명에게 피해 "; break;
+                case TargetType.AllEnemies: prefix = "모든 적에게 피해 "; break;
+                case TargetType.RandomEnemy: prefix = "무작위 적 1명에게 피해 "; break;
+                default: return Get(card);   // Self 공격 = 사용 불가 문구 그대로
+            }
+            int finalDamage = user.GetFinalAttack(baseValue);   // 실제 공격과 같은 계산
+            return prefix + finalDamage + ModifierText(baseValue, user.GetAttackModifier());
+        }
+
+        if (card.Type == CardType.Defend)
+        {
+            int finalBlock = user.GetFinalBlock(baseValue);     // 실제 방어와 같은 계산
+            return "방어도 " + finalBlock + " 획득" + ModifierText(baseValue, user.GetDefenseModifier());
+        }
+
+        return Get(card);   // Buff / Special은 기존 문장 그대로
+    }
+
+    /// <summary>보정 괄호 글. 보정 0 = "" / 2 = " (기본 6 + 보정 2)" / -2 = " (기본 6 - 보정 2)"</summary>
+    private static string ModifierText(int baseValue, int modifier)
+    {
+        if (modifier == 0)
+        {
+            return "";
+        }
+        if (modifier > 0)
+        {
+            return " (기본 " + baseValue + " + 보정 " + modifier + ")";
+        }
+        return " (기본 " + baseValue + " - 보정 " + (-modifier) + ")";
+    }
+
     /// <summary>카드 한 장의 효과 설명. 예: "적 1명에게 피해 6", "공격력 +2 (2턴)". 카드가 없으면 빈 문자열.</summary>
     public static string Get(CardInstance card)
     {

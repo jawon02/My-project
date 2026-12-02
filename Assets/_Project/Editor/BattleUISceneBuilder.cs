@@ -13,7 +13,8 @@ using UnityEngine.InputSystem.UI;
 #endif
 
 /// <summary>
-/// [에디터 전용] 전투 UI 테스트 씬을 자동으로 만들어 주는 메뉴 (Phase 5-A).
+/// [에디터 전용] 전투 UI 테스트 씬을 자동으로 만들어 주는 메뉴 (Phase 5-A, 5-B에서 클릭 연결 추가).
+/// 5-B: 카드 칸·적 칸에 CombatManager와 칸 번호를 연결하고, 카드 칸에 CanvasGroup(흐리게 표시용)을 붙인다.
 ///
 /// 메뉴: Tools > Math Roguelike > Build Battle UI Scene
 ///  1) TMP Essential Resources가 있는지 확인 (없으면 안내하고 멈춘다)
@@ -148,7 +149,7 @@ public static class BattleUISceneBuilder
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene, ScenePath);
         Selection.activeGameObject = canvas;
-        Debug.Log("[BattleUISceneBuilder] 완료: " + ScenePath + " (Play를 누르면 전투가 시작된다. 조작은 숫자키 / Space / ← → Tab)");
+        Debug.Log("[BattleUISceneBuilder] 완료: " + ScenePath + " (Play를 누르면 전투가 시작된다. 조작은 카드·적·턴 종료 클릭 또는 숫자키 / Space / ← → Tab)");
     }
 
     // ---------------------------------------------------------------
@@ -362,6 +363,8 @@ public static class BattleUISceneBuilder
         for (int i = 0; i < combat.enemies.Count; i++)
         {
             ui.enemySlots[i] = CreateEnemySlot(enemyArea, i + 1);
+            ui.enemySlots[i].combat = combat;   // Phase 5-B: 클릭 → combat.InputSelectEnemy(칸 번호)
+            ui.enemySlots[i].slotIndex = i;
         }
 
         // --- 아래: 손패 10칸 ---
@@ -378,6 +381,8 @@ public static class BattleUISceneBuilder
         for (int i = 0; i < HandSlotCount; i++)
         {
             ui.cardSlots[i] = CreateCardSlot(handArea, i);
+            ui.cardSlots[i].combat = combat;   // Phase 5-B: 클릭 → combat.InputPlayCard(칸 번호)
+            ui.cardSlots[i].slotIndex = i;
         }
 
         // --- 왼쪽 아래: 뽑기 / 버림 더미 ---
@@ -390,7 +395,7 @@ public static class BattleUISceneBuilder
         RectTransform energyPanel = CreatePanel(rootT, "EnergyPanel", new Vector2(0.88f, 0.02f), new Vector2(0.99f, 0.39f), new Color(0.14f, 0.14f, 0.18f, 0.95f));
         AddVerticalLayout(energyPanel.gameObject, 14, 20);
         ui.energyText = CreateText(energyPanel, "EnergyText", "에너지", 34, TextAlignmentOptions.Center, boldFont);
-        ui.endTurnButton = CreateButton(energyPanel, "EndTurnButton", "턴 종료", 30);   // 클릭 연결은 Phase 5-B
+        ui.endTurnButton = CreateButton(energyPanel, "EndTurnButton", "턴 종료", 30);   // 클릭 연결은 BattleUI.Start()가 한다
 
         return canvasObj;
     }
@@ -429,6 +434,7 @@ public static class BattleUISceneBuilder
 
         CardSlotUI slot = cardRect.gameObject.AddComponent<CardSlotUI>();
         slot.background = cardRect.GetComponent<Image>();
+        slot.canvasGroup = cardRect.gameObject.AddComponent<CanvasGroup>();   // 에너지 부족 시 흐리게 (클릭은 그대로)
         slot.keyText = CreateText(cardRect, "KeyText", "[" + (index + 1) + "]", 18, TextAlignmentOptions.Left, regularFont);
         slot.nameText = CreateText(cardRect, "NameText", "카드 이름", 26, TextAlignmentOptions.Center, boldFont);
         slot.costText = CreateText(cardRect, "CostText", "비용", 22, TextAlignmentOptions.Center, regularFont);

@@ -2,8 +2,9 @@ using UnityEngine;
 
 /// <summary>
 /// Phase 5-A 자동 테스트: 카드 효과 설명 자동 생성(CardDescription) 확인.
+/// Phase 5-B: G 구역(버프 보정 반영 설명) 19개 추가. A~F 32개는 그대로.
 /// 아무 오브젝트에 붙이고 컴포넌트 우클릭 → Run Auto Test. (카드 에셋 연결 불필요, 임시 카드를 코드에서 만든다)
-/// 기대 결과: PASS 32 / FAIL 0
+/// 기대 결과: PASS 51 / FAIL 0
 /// </summary>
 public class CardDescriptionTest : MonoBehaviour
 {
@@ -81,6 +82,35 @@ public class CardDescriptionTest : MonoBehaviour
         CheckText("F7 대상 무작위", CardDescription.GetTargetText(TargetType.RandomEnemy), "무작위");
         CheckText("F8 대상 자신", CardDescription.GetTargetText(TargetType.Self), "자신");
 
+        // G. 보정 반영 설명 (Phase 5-B, Q1) - Get(card, user). 최종 수치는 Combatant.GetFinalAttack/GetFinalBlock과 같은 값
+        CheckText("G1 Combatant 없음(null) = 기존 문구", DescWith(strike, false, null), "적 1명에게 피해 6");
+        CheckText("G2 효과 없는 Combatant = 기존 문구", DescWith(strike, false, MakeUser()), "적 1명에게 피해 6");
+        Combatant attackUp = MakeUser(StatusEffectType.AttackUp, 2);
+        CheckText("G3 공격력 +2 단일", DescWith(strike, false, attackUp), "적 1명에게 피해 8 (기본 6 + 보정 2)");
+        CheckText("G4 공격력 +2 강화 단일 (강화 수치가 기본)", DescWith(strike, true, attackUp), "적 1명에게 피해 11 (기본 9 + 보정 2)");
+        CheckText("G5 공격력 +2 전체", DescWith(sweep, false, attackUp), "모든 적에게 피해 6 (기본 4 + 보정 2)");
+        CheckText("G6 공격력 +2 무작위", DescWith(randomShot, false, attackUp), "무작위 적 1명에게 피해 9 (기본 7 + 보정 2)");
+        CheckText("G7 공격력 -2", DescWith(strike, false, MakeUser(StatusEffectType.AttackDown, 2)), "적 1명에게 피해 4 (기본 6 - 보정 2)");
+        CheckText("G8 공격력 -8 (최소 0)", DescWith(strike, false, MakeUser(StatusEffectType.AttackDown, 8)), "적 1명에게 피해 0 (기본 6 - 보정 8)");
+        Combatant cancel = MakeUser(StatusEffectType.AttackUp, 2);
+        cancel.ApplyStatus(StatusEffectType.AttackDown, 2, 2);
+        CheckText("G9 +2와 -2 상쇄 = 괄호 없음", DescWith(strike, false, cancel), "적 1명에게 피해 6");
+        Combatant defenseUp = MakeUser(StatusEffectType.DefenseUp, 2);
+        CheckText("G10 방어도 +2", DescWith(guard, false, defenseUp), "방어도 7 획득 (기본 5 + 보정 2)");
+        CheckText("G11 방어도 +2 강화", DescWith(guard, true, defenseUp), "방어도 10 획득 (기본 8 + 보정 2)");
+        CheckText("G12 방어도 -2", DescWith(guard, false, MakeUser(StatusEffectType.DefenseDown, 2)), "방어도 3 획득 (기본 5 - 보정 2)");
+        CheckText("G13 방어도 -9 (최소 0)", DescWith(guard, false, MakeUser(StatusEffectType.DefenseDown, 9)), "방어도 0 획득 (기본 5 - 보정 9)");
+        CheckText("G14 공격 카드는 방어 보정 무시", DescWith(strike, false, defenseUp), "적 1명에게 피해 6");
+        CheckText("G15 방어 카드는 공격 보정 무시", DescWith(guard, false, attackUp), "방어도 5 획득");
+        CheckText("G16 Buff 카드 문구 그대로", DescWith(focus, false, attackUp), "공격력 +2 (2턴)");
+        CheckText("G17 특수 카드 문구 그대로", DescWith(reorder, false, attackUp), "카드 2장 드로우");
+        CheckText("G18 자신 대상 공격 오류 문구 그대로", DescWith(selfAttack, false, attackUp), "사용 불가: 공격 카드는 자신을 대상으로 할 수 없음");
+        int effectCountBefore = attackUp.statusEffects.Count;
+        int hpBefore = attackUp.currentHp;
+        DescWith(strike, false, attackUp);
+        Check("G19 설명 생성 후 Combatant 그대로 (효과 수 + 체력)",
+              (attackUp.statusEffects.Count == effectCountBefore && attackUp.currentHp == hpBefore) ? 1 : 0, 1);
+
         // 임시 카드 정리
         DestroyTemp(strike);
         DestroyTemp(sweep);
@@ -97,7 +127,7 @@ public class CardDescriptionTest : MonoBehaviour
         DestroyTemp(zeroBuff);
         DestroyTemp(reorder);
 
-        Debug.Log("===== CardDescriptionTest 결과: PASS " + passCount + " / FAIL " + failCount + " (기대: PASS 32 / FAIL 0) =====");
+        Debug.Log("===== CardDescriptionTest 결과: PASS " + passCount + " / FAIL " + failCount + " (기대: PASS 51 / FAIL 0) =====");
     }
 
     // ---------------------------------------------------------------
@@ -113,6 +143,29 @@ public class CardDescriptionTest : MonoBehaviour
             card.Upgrade();
         }
         return CardDescription.Get(card);
+    }
+
+    /// <summary>보정 반영 설명 (Get(card, user))</summary>
+    private string DescWith(CardData data, bool upgraded, Combatant user)
+    {
+        CardInstance card = new CardInstance(data);
+        if (upgraded)
+        {
+            card.Upgrade();
+        }
+        return CardDescription.Get(card, user);
+    }
+
+    /// <summary>테스트용 카드 사용자(플레이어 대역). effect가 None이 아니면 그 효과를 amount만큼 2턴 건다.</summary>
+    private Combatant MakeUser(StatusEffectType effect = StatusEffectType.None, int amount = 0)
+    {
+        Combatant user = new Combatant();
+        user.Init(70);
+        if (effect != StatusEffectType.None)
+        {
+            user.ApplyStatus(effect, amount, 2);
+        }
+        return user;
     }
 
     private CardData MakeCard(string cardName, CardType type, TargetType targetType, int value, int upgradedValue)

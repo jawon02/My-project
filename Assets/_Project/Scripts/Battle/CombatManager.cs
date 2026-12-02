@@ -45,6 +45,7 @@ public class CombatManager : MonoBehaviour
     public int turnCount = 0;                                          // 플레이어 턴 횟수
     public List<EnemyController> livingEnemies = new List<EnemyController>(); // 살아 있는 적 (순서 유지)
     public int selectedEnemyIndex = -1;   // 단일 공격 대상: Enemies 리스트의 칸 번호 (0부터). -1 = 선택 없음
+    public int lastActionInputFrame = -1; // 마지막으로 "카드 사용 / 턴 종료" 입력을 처리한 프레임 번호 (중복 입력 방지, -1 = 없음)
 
     /// <summary>전투가 끝났는지 (승리 또는 패배)</summary>
     public bool IsBattleOver
@@ -69,6 +70,7 @@ public class CombatManager : MonoBehaviour
     private void Update()
     {
         // 키보드 입력은 플레이어 턴에만 받는다. (Game 창을 한 번 클릭해서 포커스를 줘야 입력됨)
+        // 카드 사용과 턴 종료는 마우스 클릭과 같은 입력 함수(InputPlayCard / InputEndTurn)를 거친다. (Phase 5-B)
         if (state != BattleState.PlayerTurn)
         {
             return;
@@ -87,7 +89,7 @@ public class CombatManager : MonoBehaviour
             Key key = (i < 9) ? (Key)((int)Key.Digit1 + i) : Key.Digit0;
             if (kb[key].wasPressedThisFrame)
             {
-                PlayCard(i);
+                InputPlayCard(i);
                 return;   // 한 프레임에 한 번만 처리
             }
         }
@@ -105,7 +107,7 @@ public class CombatManager : MonoBehaviour
         }
         if (kb.spaceKey.wasPressedThisFrame)
         {
-            EndPlayerTurn();
+            InputEndTurn();
         }
 #elif ENABLE_LEGACY_INPUT_MANAGER
         // 예전 Input Manager 방식
@@ -114,7 +116,7 @@ public class CombatManager : MonoBehaviour
             KeyCode key = (i < 9) ? (KeyCode)((int)KeyCode.Alpha1 + i) : KeyCode.Alpha0;
             if (Input.GetKeyDown(key))
             {
-                PlayCard(i);
+                InputPlayCard(i);
                 return;
             }
         }
@@ -132,9 +134,71 @@ public class CombatManager : MonoBehaviour
         }
         if (Input.GetKeyDown(KeyCode.Space))
         {
-            EndPlayerTurn();
+            InputEndTurn();
         }
 #endif
+    }
+
+    // ---------------------------------------------------------------
+    // 입력 함수 (Phase 5-B): 키보드와 마우스 클릭이 모두 여기를 거친다.
+    //  - 플레이어 턴이 아니면(적 턴, 전투 전, 승리·패배 후) 조용히 무시한다. (키보드의 기존 동작과 같음)
+    //  - 카드 사용과 턴 종료는 "한 프레임에 1회"만 처리한다.
+    //    예) 같은 프레임에 카드 클릭 + 숫자키 → 첫 번째만 처리. 두 번째까지 처리하면 손패가 당겨져서 다른 카드가 쓰일 수 있다.
+    //    예) 같은 프레임에 턴 종료 버튼 + Space → 첫 번째만 처리. 적 턴이 한 번의 호출 안에서 끝나고 바로 다음
+    //        플레이어 턴이 시작되므로, 두 번째를 처리하면 다음 턴까지 연달아 종료된다.
+    //  - 실제 처리는 기존 함수(PlayCard / EndPlayerTurn / SelectEnemy)가 한다. 자동 테스트는 기존 함수를 직접 부른다.
+    // ---------------------------------------------------------------
+
+    /// <summary>카드 사용 입력 (숫자키, 카드 클릭). 처리했으면 PlayCard의 결과, 무시했으면 false.</summary>
+    public bool InputPlayCard(int handIndex)
+    {
+        if (state != BattleState.PlayerTurn)
+        {
+            return false;   // 플레이어 턴이 아니면 무시 (로그 없음)
+        }
+        if (!TryUseActionInput())
+        {
+            Debug.Log("[Combat] 이번 프레임에 이미 행동 입력을 처리했다. 카드 입력 무시 (손패 " + handIndex + "번)");
+            return false;
+        }
+        return PlayCard(handIndex);   // 에너지 부족·대상 없음 등 실패 처리와 화면 로그는 기존 로직이 한다
+    }
+
+    /// <summary>턴 종료 입력 (Space, 턴 종료 버튼). 턴 종료를 처리했으면 true.</summary>
+    public bool InputEndTurn()
+    {
+        if (state != BattleState.PlayerTurn)
+        {
+            return false;
+        }
+        if (!TryUseActionInput())
+        {
+            Debug.Log("[Combat] 이번 프레임에 이미 행동 입력을 처리했다. 턴 종료 입력 무시");
+            return false;
+        }
+        EndPlayerTurn();
+        return true;
+    }
+
+    /// <summary>적 선택 입력 (적 클릭). 선택했으면 true. 쓰러진 적·없는 칸은 SelectEnemy가 거절한다.</summary>
+    public bool InputSelectEnemy(int index)
+    {
+        if (state != BattleState.PlayerTurn)
+        {
+            return false;   // SelectEnemy는 전투 상태를 보지 않으므로 여기서 막는다
+        }
+        return SelectEnemy(index);
+    }
+
+    /// <summary>이번 프레임에 아직 행동 입력(카드 사용·턴 종료)을 처리하지 않았으면 기록하고 true.</summary>
+    private bool TryUseActionInput()
+    {
+        if (lastActionInputFrame == Time.frameCount)
+        {
+            return false;
+        }
+        lastActionInputFrame = Time.frameCount;
+        return true;
     }
 
     // ---------------------------------------------------------------
@@ -470,7 +534,7 @@ public class CombatManager : MonoBehaviour
     }
 
     // ---------------------------------------------------------------
-    // 단일 공격 대상 선택 (키보드 입력과 나중의 UI 클릭이 모두 이 함수들을 호출한다)
+    // 단일 공격 대상 선택 (키보드 입력과 UI 클릭(InputSelectEnemy 경유)이 모두 이 함수들을 호출한다)
     // ---------------------------------------------------------------
 
     /// <summary>지금 선택된 적. 선택이 없거나 선택된 적이 쓰러졌으면 null</summary>
