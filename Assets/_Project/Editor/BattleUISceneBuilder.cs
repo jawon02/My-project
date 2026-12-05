@@ -22,6 +22,11 @@ using UnityEngine.InputSystem.UI;
 ///  테스트 카드 6종·테스트 적 2종을 Assets/_Project/Data/Test 에 만든다 (이미 있으면 그대로 사용).
 ///  재정렬·타격·수비·슬라임은 정식 에셋을 참조만 한다. 플레이어 체력 20은 이 씬의 Player에만 넣는다.
 ///
+/// 메뉴: Tools > Math Roguelike > Build Phase6 Test Scene (Phase 6-C)
+///  수학 카드 테스트 씬 Assets/Scenes/BattleUITest_Phase6.unity 를 만든다.
+///  덧셈 강화·곱셈 증폭을 Assets/_Project/Data/Test 에 만든다 (이미 있으면 그대로 사용).
+///  6-C: 모든 메뉴의 카드 칸에 공식 글자(FormulaText)를 만든다 (공식이 없는 카드는 숨김).
+///
 /// 메뉴: Tools > Math Roguelike > Build Battle UI Scene
 ///  1) TMP Essential Resources가 있는지 확인 (없으면 안내하고 멈춘다)
 ///  2) Noto Sans KR 폰트로 TextMeshPro Font Asset(Dynamic)을 만든다 (이미 있으면 그대로 쓴다)
@@ -43,6 +48,7 @@ public static class BattleUISceneBuilder
     private const string ScenePath = "Assets/Scenes/BattleUITest.unity";
     private const string Phase4ScenePath = "Assets/Scenes/BattleUITest_Phase4.unity";   // Phase 5-C 테스트 구성 씬
     private const int Phase4PlayerMaxHp = 20;   // 테스트 구성 씬의 Player에만 적용 (패배 화면 확인용, 정식 값 70은 그대로)
+    private const string Phase6ScenePath = "Assets/Scenes/BattleUITest_Phase6.unity";   // Phase 6-C 수학 카드 테스트 씬
 
     private const string FontFolder = "Assets/_Project/Fonts";
     private const string RegularTtfPath = FontFolder + "/NotoSansKR-Regular.ttf";
@@ -151,6 +157,48 @@ public static class BattleUISceneBuilder
         List<EnemyData> testEnemies = new List<EnemyData> { allyTest, shaman, slime };
 
         BuildScene(Phase4ScenePath, testDeck, testEnemies, Phase4PlayerMaxHp);
+    }
+
+    /// <summary>
+    /// 수학 카드 테스트 구성 (Phase 6-C, 사용자 승인 Q8): 덱 6장(각 1장) = 덧셈 강화·곱셈 증폭·집중·휩쓸기·난사·타격,
+    /// 적 슬라임 2마리, 플레이어 체력 70(기본값). 수학 카드 2종은 Data/Test에 만든다 (이미 있으면 그대로 사용).
+    /// 정식 시작 덱·정식 데이터는 건드리지 않는다.
+    /// </summary>
+    [MenuItem("Tools/Math Roguelike/Build Phase6 Test Scene")]
+    public static void BuildPhase6TestScene()
+    {
+        if (!CanBuild("Build Phase6 Test Scene"))
+        {
+            return;
+        }
+
+        // 기존 정식 에셋 재사용 (새로 만들지 않는다)
+        CardData strike = LoadCard("Strike");
+        EnemyData slime = AssetDatabase.LoadAssetAtPath<EnemyData>(EnemyFolder + "/Slime.asset");
+        if (strike == null || slime == null)
+        {
+            EditorUtility.DisplayDialog("데이터 없음", "정식 카드 또는 슬라임 에셋을 찾지 못했습니다. 콘솔 에러를 확인해 주세요.", "확인");
+            return;
+        }
+
+        EnsureTestFolder();
+        // 수학 테스트 카드 (Docs/01 10-2 표, Phase 6). 이미 있으면 그대로 사용
+        CardData mathAdd = GetOrCreateMathTestCard("Test_MathAdd", "덧셈 강화", StatusEffectType.MathAttackUp, 2, 3, "+2", "+3");
+        CardData mathMultiply = GetOrCreateMathTestCard("Test_MathMultiply", "곱셈 증폭", StatusEffectType.AttackMultiplier, 2, 3, "×2", "×3");
+        // 기존 테스트 카드 (Phase4 메뉴와 같은 값. 이미 있으면 그대로 사용 → 중복 에셋 없음)
+        CardData focus = GetOrCreateTestCard("Test_Focus", "집중", CardType.Buff, TargetType.Self, 2, 3, StatusEffectType.AttackUp, 2);
+        CardData sweep = GetOrCreateTestCard("Test_Sweep", "휩쓸기", CardType.Attack, TargetType.AllEnemies, 4, 6, StatusEffectType.None, 0);
+        CardData randomShot = GetOrCreateTestCard("Test_RandomShot", "난사", CardType.Attack, TargetType.RandomEnemy, 7, 10, StatusEffectType.None, 0);
+        AssetDatabase.SaveAssets();
+
+        // 테스트 덱 6장 (각 1장). 이 씬의 CardManager에만 들어가므로 정식 시작 덱은 바뀌지 않는다.
+        List<CardData> testDeck = new List<CardData>
+        {
+            mathAdd, mathMultiply, focus, sweep, randomShot, strike
+        };
+
+        // playerMaxHp = 0 → PlayerController 기본값(70)을 그대로 쓴다
+        BuildScene(Phase6ScenePath, testDeck, new List<EnemyData> { slime, slime }, 0);
     }
 
     /// <summary>메뉴 공통 준비: Play 모드 확인, TMP 리소스 확인, 폰트 에셋 준비. 실패하면 안내하고 false.</summary>
@@ -405,6 +453,39 @@ public static class BattleUISceneBuilder
         return card;
     }
 
+    /// <summary>
+    /// 수학 테스트 카드 에셋 (Phase 6-C). Buff / Self / 비용 1 / 지속 1 / Arithmetic.
+    /// formula·upgradedFormula는 화면 표시 전용 문자열이다 (효과는 effect·value가 정한다).
+    /// 이미 있으면 새로 만들지도, 값을 바꾸지도 않는다.
+    /// </summary>
+    private static CardData GetOrCreateMathTestCard(string fileName, string cardName, StatusEffectType effect,
+                                                    int value, int upgradedValue, string formula, string upgradedFormula)
+    {
+        string path = TestFolder + "/" + fileName + ".asset";
+        CardData existing = AssetDatabase.LoadAssetAtPath<CardData>(path);
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        CardData card = ScriptableObject.CreateInstance<CardData>();
+        card.cardName = cardName;
+        card.type = CardType.Buff;
+        card.targetType = TargetType.Self;
+        card.cost = 1;
+        card.value = value;
+        card.upgradedValue = upgradedValue;
+        card.statusEffect = effect;
+        card.duration = 1;
+        card.mathCategory = MathCategory.Arithmetic;
+        card.formulaText = formula;
+        card.upgradedFormulaText = upgradedFormula;
+        card.description = "테스트 전용 수학 카드 (Phase 6-C 메뉴가 생성). 정식 시작 덱에 넣지 않는다.";
+        AssetDatabase.CreateAsset(card, path);
+        Debug.Log("[BattleUISceneBuilder] 수학 테스트 카드 생성: " + path);
+        return card;
+    }
+
     /// <summary>테스트 적 에셋. 수치는 Docs/01 4-B 확정값.</summary>
     private static EnemyData GetOrCreateTestEnemy(string fileName, string enemyName, int maxHp, List<EnemyActionData> pattern)
     {
@@ -612,6 +693,9 @@ public static class BattleUISceneBuilder
         slot.canvasGroup = cardRect.gameObject.AddComponent<CanvasGroup>();   // 에너지 부족 시 흐리게 (클릭은 그대로)
         slot.keyText = CreateText(cardRect, "KeyText", "[" + (index + 1) + "]", 18, TextAlignmentOptions.Left, regularFont);
         slot.nameText = CreateText(cardRect, "NameText", "카드 이름", 26, TextAlignmentOptions.Center, boldFont);
+        // Phase 6-C: 수학 카드 공식 ("+2" / "×2"). 공식이 없는 일반 카드는 CardSlotUI가 이 칸을 끈다.
+        slot.formulaText = CreateText(cardRect, "FormulaText", "공식", 30, TextAlignmentOptions.Center, boldFont);
+        slot.formulaText.color = new Color(1f, 0.85f, 0.35f, 1f);
         slot.costText = CreateText(cardRect, "CostText", "비용", 22, TextAlignmentOptions.Center, regularFont);
         slot.costText.color = new Color(0.6f, 0.85f, 1f, 1f);
         slot.typeText = CreateText(cardRect, "TypeText", "종류 · 대상", 20, TextAlignmentOptions.Center, regularFont);

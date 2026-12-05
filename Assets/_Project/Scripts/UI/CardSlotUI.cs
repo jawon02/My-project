@@ -20,6 +20,7 @@ public class CardSlotUI : MonoBehaviour, IPointerClickHandler
     public CanvasGroup canvasGroup;   // 카드 전체를 흐리게 할 때 사용 (에너지 부족)
     public TMP_Text keyText;          // 키보드 번호 "[1]" (숫자키 1~9, 10번째는 0)
     public TMP_Text nameText;         // "타격+" (강화 시 + 표시)
+    public TMP_Text formulaText;      // 수학 카드 공식 "+2" / "×2" (Phase 6-C, 표시 전용). 공식이 없는 카드는 숨긴다
     public TMP_Text costText;         // "비용 1"
     public TMP_Text typeText;         // "공격 · 단일"
     public TMP_Text descriptionText;  // "적 1명에게 피해 9"
@@ -57,9 +58,31 @@ public class CardSlotUI : MonoBehaviour, IPointerClickHandler
         int keyNumber = (handIndex < 9) ? handIndex + 1 : 0;   // 1~9번째 = 숫자키 1~9, 10번째 = 0
         BattleUI.SetText(keyText, "[" + keyNumber + "]");
         BattleUI.SetText(nameText, card.Name);                 // 강화된 카드는 이름 뒤에 + (CardInstance.Name)
+        ShowFormula(card.FormulaText);                         // 공식 (강화 시 강화 공식, 로직의 CardInstance가 정한다)
         BattleUI.SetText(costText, "비용 " + card.Cost);
         BattleUI.SetText(typeText, CardDescription.GetTypeText(card.Type) + " · " + CardDescription.GetTargetText(card.TargetType));
         BattleUI.SetText(descriptionText, CardDescription.Get(card, user));   // 보정 계산은 로직(CardDescription)이 한다
+    }
+
+    /// <summary>
+    /// 공식 칸 (Phase 6-C). 공식 문자열이 있으면 보여 주고, 없으면(일반 카드) 칸을 끈다.
+    /// formulaText가 연결되지 않은 씬(메뉴를 다시 실행하기 전)에서는 아무것도 하지 않는다.
+    /// </summary>
+    private void ShowFormula(string formula)
+    {
+        if (formulaText == null)
+        {
+            return;
+        }
+        bool hasFormula = !string.IsNullOrEmpty(formula);
+        if (formulaText.gameObject.activeSelf != hasFormula)
+        {
+            formulaText.gameObject.SetActive(hasFormula);   // 상태가 바뀔 때만 켜고 끈다
+        }
+        if (hasFormula)
+        {
+            BattleUI.SetText(formulaText, formula);
+        }
     }
 
     /// <summary>손패가 없는 칸은 숨긴다. (꺼진 오브젝트는 클릭을 받지 않는다)</summary>
