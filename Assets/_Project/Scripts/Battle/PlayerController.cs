@@ -38,6 +38,7 @@ public class PlayerController : MonoBehaviour
     {
         combatant.Init(startMaxHp);   // 체력 최대 + 상태 효과도 모두 지워진다
         combatant.displayName = "플레이어";
+        combatant.isPlayer = true;    // 수학 효과(공격 배수·덧셈 보정)는 플레이어에게만 걸린다 (Phase 6)
         energy = 0;
         Debug.Log("[Player] 런 시작 - 체력 " + combatant.currentHp + "/" + combatant.maxHp);
     }
@@ -46,6 +47,7 @@ public class PlayerController : MonoBehaviour
     public void StartBattle()
     {
         combatant.displayName = "플레이어";
+        combatant.isPlayer = true;    // (Phase 6) InitRun 없이 전투만 시작하는 경우 대비
         combatant.ResetBlock();
         combatant.ClearStatusEffects();   // 이전 전투의 효과가 남아 있지 않게 (안전장치)
         energy = 0;

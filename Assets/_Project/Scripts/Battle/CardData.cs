@@ -25,6 +25,16 @@ public enum TargetType
 }
 
 /// <summary>
+/// 카드의 수학 분류 (Phase 6).
+/// None = 수학 카드가 아님 (기존 카드의 기본값). 새 분류는 반드시 맨 뒤에 추가한다. (에셋에 순서 번호로 저장됨)
+/// </summary>
+public enum MathCategory
+{
+    None,         // 수학 카드 아님
+    Arithmetic    // 사칙연산 (1차: 덧셈·곱셈)
+}
+
+/// <summary>
 /// 카드 한 장의 "데이터"만 담는 ScriptableObject.
 /// 
 /// Project 창 우클릭 → Create → Game → Card 로 카드 에셋을 만들 수 있다.
@@ -59,6 +69,15 @@ public class CardData : ScriptableObject
 
     [Min(0)]
     public int duration = 0;               // 지속시간(턴). 강화해도 늘어나지 않는다.
+
+    [Header("수학 정보 (Phase 6, 수학 카드가 아니면 그대로 둔다)")]
+    public MathCategory mathCategory = MathCategory.None;   // 수학 분류. None이면 일반 카드
+
+    public string formulaText = "";        // 화면 표시용 공식 문자열 (예: "+2", "×2"). 표시 전용!
+                                           // 이 문자열을 읽어서 효과를 실행하지 않는다. 실제 효과는 type / statusEffect / value가 정한다.
+
+    public string upgradedFormulaText = "";   // 강화했을 때 표시할 공식 문자열 (예: "+3", "×3")
+                                              // 비어 있으면 강화해도 formulaText를 그대로 보여 준다.
 
     [TextArea]
     public string description = "";        // 설명 (지금은 메모 용도)

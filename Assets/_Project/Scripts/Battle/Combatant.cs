@@ -14,6 +14,9 @@ public class Combatant
     [Header("이름 (로그 표시용, 컨트롤러가 자동으로 채운다)")]
     public string displayName = "";   // 예: "플레이어", "1번 슬라임"
 
+    [Header("플레이어 여부 (PlayerController가 자동으로 켠다)")]
+    public bool isPlayer = false;     // true = 플레이어. 수학 효과(공격 배수·덧셈 보정)는 플레이어에게만 걸린다 (Phase 6)
+
     [Header("체력")]
     public int maxHp = 70;       // 최대 체력
     public int currentHp = 70;   // 현재 체력
@@ -106,6 +109,7 @@ public class Combatant
     /// - 같은 종류의 효과가 이미 있으면: 기존 수치를 그대로 유지하고, 지속시간만 새 값으로 갱신한다. (중첩하지 않음, Phase 4-B 확정)
     ///   예) 공격력 +2 (1턴) 위에 공격력 +3 (2턴)을 걸면 → 공격력 +2 (2턴)
     /// - 반대 효과(증가/감소)는 다른 종류이므로 따로따로 유지된다.
+    /// - 수학 효과(공격 배수·덧셈 보정, Phase 6)만 예외: 플레이어에게만 걸리고, 재적용 시 더 큰 수치·더 긴 지속시간을 유지한다.
     /// 효과를 걸었으면(새로 걸거나 갱신) true.
     /// </summary>
     public bool ApplyStatus(StatusEffectType type, int amount, int duration)
@@ -118,6 +122,15 @@ public class Combatant
             return false;
         }
 
+        // 수학 효과(공격 배수·덧셈 보정)는 플레이어 전용이다. (ChatGPT Q4 결정 + 사용자 결정, Phase 6)
+        // 적에게 걸리려 하면(카드·적 행동 데이터 실수) 걸지 않고 경고를 남긴다. 적 공격·예고 계산은 그대로다.
+        if (StatusEffect.IsMathEffect(type) && !isPlayer)
+        {
+            Debug.LogWarning("[효과] " + ownerName + ": " + StatusEffect.GetDisplayName(type)
+                             + "은(는) 플레이어 전용 효과라 적용하지 않는다 (카드 / 적 행동 데이터 확인)");
+            return false;
+        }
+
         StatusEffect existing = FindStatus(type);
         if (existing == null)
         {
@@ -126,9 +139,18 @@ public class Combatant
             statusEffects.Add(effect);
             Debug.Log("[효과] " + ownerName + ": " + effect.ToShortText() + " 적용 (" + duration + "턴)");
         }
+        else if (StatusEffect.IsMathEffect(type))
+        {
+            // 수학 효과를 다시 건 경우 (Phase 6, ChatGPT Q2·Q3 결정) → 더 큰 수치, 더 긴 지속시간을 각각 따로 유지
+            //  예) +2 (2턴) 위에 +3 (1턴) → +3 (2턴) / ×2 위에 ×3 → ×3
+            existing.amount = Mathf.Max(existing.amount, amount);
+            existing.turnsLeft = Mathf.Max(existing.turnsLeft, duration);
+            Debug.Log("[효과] " + ownerName + ": " + existing.ToShortText() + " 갱신 (수학 효과: 더 큰 수치·더 긴 지속시간, "
+                      + existing.turnsLeft + "턴)");
+        }
         else
         {
-            // 같은 효과를 다시 건 경우 → 수치는 기존 값 그대로, 지속시간만 새로 갱신
+            // 같은 효과를 다시 건 경우 → 수치는 기존 값 그대로, 지속시간만 새로 갱신 (기존 4종, Phase 4-B 규칙 그대로)
             existing.turnsLeft = duration;
             Debug.Log("[효과] " + ownerName + ": " + existing.ToShortText() + " 갱신 (기존 수치 유지, " + duration + "턴)");
         }
@@ -164,6 +186,45 @@ public class Combatant
     public int GetFinalAttack(int baseDamage)
     {
         return Mathf.Max(0, baseDamage + GetAttackModifier());
+    }
+
+    /// <summary>
+    /// 공격 배수 (Phase 6). 공격 배수(AttackMultiplier) 효과가 있으면 그 수치, 없으면 1.
+    /// 재적용해도 배수끼리 곱해지지 않는다 (같은 효과는 하나만 존재, 더 큰 배수만 유지).
+    /// </summary>
+    public int GetAttackMultiplier()
+    {
+        StatusEffect multiplier = FindStatus(StatusEffectType.AttackMultiplier);
+        return (multiplier != null) ? multiplier.amount : 1;
+    }
+
+    /// <summary>덧셈 보정(MathAttackUp, Phase 6) 수치. 없으면 0. 기존 GetAttackModifier에는 들어가지 않는다.</summary>
+    public int GetMathAttackBonus()
+    {
+        StatusEffect bonus = FindStatus(StatusEffectType.MathAttackUp);
+        return (bonus != null) ? bonus.amount : 0;
+    }
+
+    /// <summary>
+    /// 플레이어 공격 카드에 쓰는 덧셈 보정 합계 (Phase 6) = 공격력 증가 - 공격력 감소 + 덧셈 보정.
+    /// 예) 집중 +2, 덧셈 보정 +2 → 4. 카드 설명의 "보정 4"도 이 값을 쓴다.
+    /// </summary>
+    public int GetCardAttackModifier()
+    {
+        return GetAttackModifier() + GetMathAttackBonus();
+    }
+
+    /// <summary>
+    /// 플레이어 "공격 카드" 전용 최종 피해 (Phase 6).
+    /// 최종 피해 = Max(0, (기본 피해 + 공격력 증가 - 공격력 감소 + 덧셈 보정) × 공격 배수)
+    ///  예) 6 → 6 / 6 + 2 → 8 / 6 × 2 → 12 / (6 + 2) × 2 → 16 / (9 + 2) × 2 → 22 / 집중 +2·덧셈 +2 → 10
+    /// 수학 효과가 없으면 GetFinalAttack과 결과가 완전히 같다.
+    /// 적의 공격·방어는 이 함수를 쓰지 않고 기존 GetFinalAttack / GetFinalBlock을 그대로 쓴다.
+    /// (결정서 09 3장: 곱셈 보정은 플레이어 공격 카드에만 적용)
+    /// </summary>
+    public int GetFinalCardAttack(int baseDamage)
+    {
+        return Mathf.Max(0, (baseDamage + GetCardAttackModifier()) * GetAttackMultiplier());
     }
 
     /// <summary>보정을 반영한 최종 방어도. 최소 0.</summary>

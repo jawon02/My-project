@@ -72,6 +72,28 @@ public class CardInstance
         get { return data.duration; }
     }
 
+    /// <summary>수학 분류 (Phase 6). 수학 카드가 아니면 None. 강화해도 바뀌지 않는다.</summary>
+    public MathCategory MathCategory
+    {
+        get { return data.mathCategory; }
+    }
+
+    /// <summary>
+    /// 화면 표시용 공식 문자열 (Phase 6, 표시 전용). 예: "+2" / 강화 시 "+3"
+    /// 강화된 카드는 upgradedFormulaText를 쓰고, 그것이 비어 있으면 formulaText를 쓴다. 수학 카드가 아니면 보통 "".
+    /// </summary>
+    public string FormulaText
+    {
+        get
+        {
+            if (isUpgraded && !string.IsNullOrEmpty(data.upgradedFormulaText))
+            {
+                return data.upgradedFormulaText;
+            }
+            return data.formulaText ?? "";
+        }
+    }
+
     // ---------------------------------------------------------------
     // 강화
     // ---------------------------------------------------------------
