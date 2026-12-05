@@ -223,10 +223,11 @@ public class PlayerController : MonoBehaviour
                     {
                         continue;
                     }
-                    // 최종 피해 = Max(0, 카드 피해 + 플레이어의 공격력 보정). 대상마다 따로 계산한다.
-                    int damage = combatant.GetFinalAttack(card.Value);   // 강화된 카드면 강화 수치가 기본값
+                    // 최종 피해 = Max(0, (카드 피해 + 공격력 보정 + 덧셈 보정) × 공격 배수). 대상마다 따로 계산한다. (Phase 6-B)
+                    // 카드 설명(CardDescription)도 같은 함수를 쓰므로 설명 숫자와 실제 피해가 항상 같다.
+                    int damage = combatant.GetFinalCardAttack(card.Value);   // 강화된 카드면 강화 수치가 기본값
                     int hpLost = target.TakeDamage(damage);
-                    Debug.Log("[Player] 공격 " + damage + BonusText(card.Value, damage) + " → " + TargetName(target)
+                    Debug.Log("[Player] 공격 " + damage + AttackBonusText(card.Value, damage) + " → " + TargetName(target)
                               + " 체력 -" + hpLost + " (남은 체력 " + target.currentHp + ", 남은 방어도 " + target.block + ")");
                     BattleLog.Add("플레이어가 " + card.Name + " 사용: " + TargetName(target) + "에게 피해 " + damage
                                   + BlockedText(damage, hpLost));   // 화면 로그
@@ -295,6 +296,20 @@ public class PlayerController : MonoBehaviour
         }
         int diff = finalValue - baseValue;
         return " (기본 " + baseValue + ", 보정 " + (diff >= 0 ? "+" : "") + diff + ")";
+    }
+
+    /// <summary>
+    /// 공격 로그용 보정 글 (Phase 6-B). 공격 배수가 없으면 기존 BonusText 그대로 "(기본 6, 보정 +4)",
+    /// 배수가 있으면 카드 설명과 같은 공식 글 "((기본 6 + 보정 2) × 2)".
+    /// </summary>
+    private string AttackBonusText(int baseValue, int finalValue)
+    {
+        int multiplier = combatant.GetAttackMultiplier();
+        if (multiplier == 1)
+        {
+            return BonusText(baseValue, finalValue);
+        }
+        return CardDescription.GetAttackFormulaText(baseValue, combatant.GetCardAttackModifier(), multiplier);
     }
 
     /// <summary>화면 로그용: 방어도에 막힌 피해가 있으면 " (방어도로 3 막음)", 없으면 빈 문자열</summary>

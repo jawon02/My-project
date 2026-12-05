@@ -9,17 +9,32 @@
 ///  C. 표시 문구 ("덧셈 보정 +2 (1턴)", "공격 배수 ×2 (1턴)")와 enum 번호 보존
 ///  D. 카드 수학 데이터 (mathCategory / formulaText / upgradedFormulaText)
 ///  E. 적 경로 보호: 수학 효과는 적에게 걸리지 않음(경고 로그), 적 공격·예고·기존 적 버프는 그대로 (Q4)
-/// 6-A에서는 아직 카드 피해·카드 설명에 연결하지 않는다. (6-B에서 구역 추가 예정)
+/// Phase 6-B (실제 카드 사용 경로: CombatManager.PlayCard → PlayerController, 카드 설명, 전투 로그)
+///  F. 실제 공격 피해 (단일·전체·무작위, 방어 카드는 미적용, 턴 종료 후 만료)
+///  G. 카드 설명 숫자 = 실제 피해 (Docs/10 추가 요청 2: 집중 + 덧셈 보정 합산 포함)
+///  H. 수학 Buff 카드 자체 설명 ("이번 턴 공격 피해 +2" / "×2")
+///  I. 카드로 재적용 (덧셈 강화 → 덧셈 강화+ 등)
+///  J. 전투 로그 (피해 숫자, Buff 로그의 실제 걸린 효과, 적 대상 수학 카드 데이터 실수)
 ///
-/// CombatManager 오브젝트(아무 오브젝트 가능)에 붙이고 컴포넌트 우클릭 → Run Auto Test.
+/// CombatManager 오브젝트에 붙이고 컴포넌트 우클릭 → Run Auto Test.
+/// F~J는 같은 오브젝트의 CombatManager(SampleScene: 슬라임 2마리, HP 40)로 실제 전투를 진행한다.
 /// 카드·적 에셋 연결 불필요 (임시 데이터를 코드에서 만들고 끝나면 지운다).
-/// E 구역에서 "플레이어 전용 효과라 적용하지 않는다" 경고(노란색)가 나오는 것은 정상이다.
-/// 기대 결과: PASS 107 / FAIL 0
+/// E·J 구역에서 "플레이어 전용 효과라 적용하지 않는다" 경고(노란색)가 나오는 것은 정상이다.
+/// 기대 결과: PASS 178 / FAIL 0 (6-A 107 + 6-B 71)
 /// </summary>
 public class MathFormulaTest : MonoBehaviour
 {
     private int passCount = 0;
     private int failCount = 0;
+
+    // 6-B 실제 전투용 (같은 오브젝트의 CombatManager를 쓴다)
+    private CombatManager combat;
+    private PlayerController p;
+    private EnemyController enemyA;   // 1번 적 (가장 왼쪽)
+    private EnemyController enemyB;   // 2번 적
+
+    // 6-B 임시 카드 (기존 테스트와 같은 수치, 최종 밸런스 아님)
+    private CardData addCard, mulCard, focusCard, strikeCard, sweepCard, randomCard, guardCard, enemyMulCard;
 
     [ContextMenu("Run Auto Test")]
     public void RunAutoTest()
@@ -35,7 +50,401 @@ public class MathFormulaTest : MonoBehaviour
         TestCardData();
         TestEnemyPath();
 
-        Debug.Log("===== MathFormulaTest 결과: PASS " + passCount + " / FAIL " + failCount + " (기대: PASS 107 / FAIL 0) =====");
+        // ----- Phase 6-B -----
+        CreatePlayCards();
+        TestMathBuffDescription();
+        if (SetupCombat())
+        {
+            TestCardPlay();
+            TestDescriptionMatch();
+            TestCardReapply();
+            TestBattleLog();
+        }
+        DestroyPlayCards();
+
+        Debug.Log("===== MathFormulaTest 결과: PASS " + passCount + " / FAIL " + failCount + " (기대: PASS 178 / FAIL 0) =====");
+    }
+
+    // ---------------------------------------------------------------
+    // F. 실제 공격 피해 (Phase 6-B) - 17개
+    // ---------------------------------------------------------------
+    private void TestCardPlay()
+    {
+        Prepare(addCard, strikeCard);
+        Check("F1 덧셈 강화 사용 성공", combat.PlayCard(0) ? 1 : 0, 1);
+        Check("F2 덧셈 보정 +2", Amount(p.combatant, StatusEffectType.MathAttackUp), 2);
+        Check("F3 덧셈 보정 지속 1", Turns(p.combatant, StatusEffectType.MathAttackUp), 1);
+        Check("F4 덧셈 후 타격 = 8", Hit(0), 8);
+
+        Prepare(mulCard, strikeCard);
+        combat.PlayCard(0);
+        Check("F5 곱셈 후 타격 = 12", Hit(0), 12);
+
+        Prepare(addCard, mulCard, strikeCard);
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        Check("F6 덧셈 + 곱셈 후 타격 = 16", Hit(0), 16);
+        Check("F7 카드 3장 사용 - 에너지 3 → 0", p.energy, 0);
+
+        Prepare(addCard, mulCard);
+        AddUpgraded(strikeCard);
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        Check("F8 덧셈 + 곱셈 후 강화 타격 = 22", Hit(0), 22);
+
+        Prepare(focusCard, addCard, strikeCard);
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        Check("F9 집중 + 덧셈 후 타격 = 10 (Q1 합산)", Hit(0), 10);
+
+        Prepare(focusCard, addCard, mulCard, strikeCard);
+        p.energy = 4;
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        Check("F10 집중 + 덧셈 + 곱셈 후 타격 = 20", Hit(0), 20);
+
+        Prepare(mulCard, sweepCard);
+        combat.PlayCard(0);
+        int hpA = enemyA.combatant.currentHp;
+        int hpB = enemyB.combatant.currentHp;
+        combat.PlayCard(0);
+        Check("F11 곱셈 후 휩쓸기 - 1번 적 8", hpA - enemyA.combatant.currentHp, 8);
+        Check("F12 곱셈 후 휩쓸기 - 2번 적 8", hpB - enemyB.combatant.currentHp, 8);
+
+        Prepare(mulCard, randomCard);
+        combat.PlayCard(0);
+        int sumBefore = enemyA.combatant.currentHp + enemyB.combatant.currentHp;
+        combat.PlayCard(0);
+        Check("F13 곱셈 후 난사 - 맞은 적에게 14", sumBefore - (enemyA.combatant.currentHp + enemyB.combatant.currentHp), 14);
+
+        Prepare(addCard, mulCard, guardCard);
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        Check("F14 방어 카드는 덧셈·배수 미적용 - 방어도 5", p.combatant.block, 5);
+
+        Prepare(mulCard, strikeCard);
+        combat.PlayCard(0);
+        combat.EndPlayerTurn();   // 플레이어 턴 종료 → 배수 만료 → 적 턴(공격 7, 7) → 다음 플레이어 턴
+        Check("F15 턴 종료 후 배수 만료 (배수 1)", p.combatant.GetAttackMultiplier(), 1);
+        Check("F16 적 공격은 그대로 7 + 7 (체력 70 → 56)", p.combatant.currentHp, 56);
+        SetHand(strikeCard);
+        Check("F17 다음 턴 타격 = 6", Hit(0), 6);
+    }
+
+    // ---------------------------------------------------------------
+    // G. 카드 설명 숫자 = 실제 피해 (Phase 6-B, Docs/10 추가 요청 2) - 26개
+    // ---------------------------------------------------------------
+    private void TestDescriptionMatch()
+    {
+        Prepare(strikeCard);
+        DescAndHit("G1 보정 없음", "적 1명에게 피해 6", 6);
+
+        Prepare(strikeCard);
+        Buff(StatusEffectType.MathAttackUp, 2);
+        DescAndHit("G2 덧셈 +2", "적 1명에게 피해 8 (기본 6 + 보정 2)", 8);
+
+        Prepare(strikeCard);
+        Buff(StatusEffectType.AttackMultiplier, 2);
+        DescAndHit("G3 곱셈 ×2", "적 1명에게 피해 12 (기본 6 × 2)", 12);
+
+        Prepare(strikeCard);
+        Buff(StatusEffectType.MathAttackUp, 2);
+        Buff(StatusEffectType.AttackMultiplier, 2);
+        DescAndHit("G4 덧셈 +2, 곱셈 ×2", "적 1명에게 피해 16 ((기본 6 + 보정 2) × 2)", 16);
+
+        Prepare(strikeCard);
+        Buff(StatusEffectType.AttackUp, 2);
+        Buff(StatusEffectType.MathAttackUp, 2);
+        DescAndHit("G5 집중 +2, 덧셈 +2 (합산 보정 4)", "적 1명에게 피해 10 (기본 6 + 보정 4)", 10);
+
+        Prepare(strikeCard);
+        Buff(StatusEffectType.AttackUp, 2);
+        Buff(StatusEffectType.MathAttackUp, 2);
+        Buff(StatusEffectType.AttackMultiplier, 2);
+        DescAndHit("G6 집중 +2, 덧셈 +2, 곱셈 ×2", "적 1명에게 피해 20 ((기본 6 + 보정 4) × 2)", 20);
+
+        Prepare();
+        AddUpgraded(strikeCard);
+        Buff(StatusEffectType.MathAttackUp, 2);
+        Buff(StatusEffectType.AttackMultiplier, 2);
+        DescAndHit("G7 강화 타격, 덧셈 +2, 곱셈 ×2", "적 1명에게 피해 22 ((기본 9 + 보정 2) × 2)", 22);
+
+        Prepare(strikeCard);
+        Buff(StatusEffectType.AttackDown, 2);
+        Buff(StatusEffectType.AttackMultiplier, 2);
+        DescAndHit("G8 감소 -2, 곱셈 ×2", "적 1명에게 피해 8 ((기본 6 - 보정 2) × 2)", 8);
+
+        Prepare(strikeCard);
+        Buff(StatusEffectType.AttackDown, 8);
+        Buff(StatusEffectType.AttackMultiplier, 2);
+        DescAndHit("G9 감소 -8, 곱셈 ×2 (최소 0)", "적 1명에게 피해 0 ((기본 6 - 보정 8) × 2)", 0);
+
+        Prepare(strikeCard);
+        Buff(StatusEffectType.AttackMultiplier, 3);
+        DescAndHit("G10 곱셈 ×3", "적 1명에게 피해 18 (기본 6 × 3)", 18);
+
+        Prepare(sweepCard);
+        Buff(StatusEffectType.AttackMultiplier, 2);
+        CheckText("G11 전체 공격 설명", HandDesc(0), "모든 적에게 피해 8 (기본 4 × 2)");
+        int hpB = enemyB.combatant.currentHp;
+        combat.PlayCard(0);
+        Check("G12 전체 공격 실제 - 2번 적 8", hpB - enemyB.combatant.currentHp, 8);
+
+        Prepare(randomCard);
+        Buff(StatusEffectType.MathAttackUp, 2);
+        Buff(StatusEffectType.AttackMultiplier, 2);
+        CheckText("G13 무작위 공격 설명", HandDesc(0), "무작위 적 1명에게 피해 18 ((기본 7 + 보정 2) × 2)");
+        int sumBefore = enemyA.combatant.currentHp + enemyB.combatant.currentHp;
+        combat.PlayCard(0);
+        Check("G14 무작위 공격 실제 18", sumBefore - (enemyA.combatant.currentHp + enemyB.combatant.currentHp), 18);
+
+        Prepare(guardCard);
+        Buff(StatusEffectType.MathAttackUp, 2);
+        Buff(StatusEffectType.AttackMultiplier, 2);
+        CheckText("G15 방어 카드 설명 그대로", HandDesc(0), "방어도 5 획득");
+        combat.PlayCard(0);
+        Check("G16 방어 카드 실제 방어도 5", p.combatant.block, 5);
+    }
+
+    // ---------------------------------------------------------------
+    // H. 수학 Buff 카드 자체 설명 (Phase 6-B, 사용자 승인 Q7) - 10개
+    // ---------------------------------------------------------------
+    private void TestMathBuffDescription()
+    {
+        CheckText("H1 덧셈 강화", CardDescription.Get(new CardInstance(addCard)), "이번 턴 공격 피해 +2");
+        CheckText("H2 덧셈 강화+", CardDescription.Get(Upgraded(addCard)), "이번 턴 공격 피해 +3");
+        CheckText("H3 곱셈 증폭", CardDescription.Get(new CardInstance(mulCard)), "이번 턴 공격 피해 ×2");
+        CheckText("H4 곱셈 증폭+", CardDescription.Get(Upgraded(mulCard)), "이번 턴 공격 피해 ×3");
+
+        CardData twoTurn = MakeMathCard("2턴덧셈", StatusEffectType.MathAttackUp, 2, 3, "+2", "+3");
+        twoTurn.duration = 2;
+        CheckText("H5 지속 2턴 수학 카드", CardDescription.Get(new CardInstance(twoTurn)), "공격 피해 +2 (2턴)");
+        CardData noneMath = MakeMathCard("효과없음수학", StatusEffectType.None, 2, 3, "+2", "+3");
+        CheckText("H6 효과 미지정 수학 카드 - 기존 오류 문구", CardDescription.Get(new CardInstance(noneMath)), "사용 불가: 효과 미지정");
+        CardData zeroMath = MakeMathCard("지속0수학", StatusEffectType.MathAttackUp, 2, 3, "+2", "+3");
+        zeroMath.duration = 0;
+        CheckText("H7 지속 0 수학 카드 - 기존 문구", CardDescription.Get(new CardInstance(zeroMath)), "효과 없음");
+
+        CheckText("H8 집중(수학 카드 아님) 문구 그대로", CardDescription.Get(new CardInstance(focusCard)), "공격력 +2 (2턴)");
+        Combatant user = MakePlayer();
+        user.ApplyStatus(StatusEffectType.MathAttackUp, 3, 1);
+        user.ApplyStatus(StatusEffectType.AttackMultiplier, 2, 1);
+        CheckText("H9 보정이 있어도 덧셈 강화 문구 그대로", CardDescription.Get(new CardInstance(addCard), user), "이번 턴 공격 피해 +2");
+        CheckText("H10 보정이 있어도 곱셈 증폭+ 문구 그대로", CardDescription.Get(Upgraded(mulCard), user), "이번 턴 공격 피해 ×3");
+
+        DestroyTemp(twoTurn);
+        DestroyTemp(noneMath);
+        DestroyTemp(zeroMath);
+    }
+
+    // ---------------------------------------------------------------
+    // I. 카드로 재적용 (Phase 6-B, Q2) - 8개
+    // ---------------------------------------------------------------
+    private void TestCardReapply()
+    {
+        Prepare(addCard);
+        AddUpgraded(addCard);
+        combat.PlayCard(0);   // +2
+        combat.PlayCard(0);   // +3
+        Check("I1 덧셈 강화 → 덧셈 강화+ = +3", Amount(p.combatant, StatusEffectType.MathAttackUp), 3);
+        Check("I2 지속시간 1", Turns(p.combatant, StatusEffectType.MathAttackUp), 1);
+
+        Prepare();
+        AddUpgraded(addCard);
+        combat.cardManager.hand.Add(new CardInstance(addCard));
+        combat.PlayCard(0);   // +3
+        combat.PlayCard(0);   // +2
+        Check("I3 덧셈 강화+ → 덧셈 강화 = +3 유지", Amount(p.combatant, StatusEffectType.MathAttackUp), 3);
+
+        Prepare(mulCard);
+        AddUpgraded(mulCard);
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        Check("I4 곱셈 증폭 → 곱셈 증폭+ = ×3", p.combatant.GetAttackMultiplier(), 3);
+
+        Prepare();
+        AddUpgraded(mulCard);
+        combat.cardManager.hand.Add(new CardInstance(mulCard));
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        Check("I5 곱셈 증폭+ → 곱셈 증폭 = ×3 유지", p.combatant.GetAttackMultiplier(), 3);
+
+        Prepare(focusCard, addCard);
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        Check("I6 집중 위에 덧셈 강화 - 집중 지속 2 그대로", Turns(p.combatant, StatusEffectType.AttackUp), 2);
+        Check("I7 덧셈 보정 지속 1", Turns(p.combatant, StatusEffectType.MathAttackUp), 1);
+        Check("I8 효과 2개 (따로 유지)", p.combatant.statusEffects.Count, 2);
+    }
+
+    // ---------------------------------------------------------------
+    // J. 전투 로그 (Phase 6-B) - 10개
+    // ---------------------------------------------------------------
+    private void TestBattleLog()
+    {
+        Prepare(addCard, mulCard, strikeCard);
+        combat.PlayCard(0);
+        CheckText("J1 덧셈 강화 로그", LastLog(), "플레이어가 덧셈 강화 사용: 덧셈 보정 +2 (1턴)");
+        combat.PlayCard(0);
+        CheckText("J2 곱셈 증폭 로그", LastLog(), "플레이어가 곱셈 증폭 사용: 공격 배수 ×2 (1턴)");
+        combat.PlayCard(0);
+        Check("J3 공격 로그 피해 16 (" + LastLog() + ")", LastLog().EndsWith("에게 피해 16") ? 1 : 0, 1);
+
+        Prepare(focusCard, addCard, mulCard, strikeCard);
+        p.energy = 4;
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        Check("J4 집중 + 덧셈 + 곱셈 공격 로그 피해 20 (" + LastLog() + ")", LastLog().EndsWith("에게 피해 20") ? 1 : 0, 1);
+
+        Prepare(addCard);
+        AddUpgraded(addCard);
+        combat.PlayCard(0);
+        combat.PlayCard(0);
+        CheckText("J5 재적용 로그는 실제 걸린 값", LastLog(), "플레이어가 덧셈 강화+ 사용: 덧셈 보정 +3 (1턴)");
+
+        // 데이터 실수: 적 대상 곱셈 카드 → 카드는 사용되지만 적에게 효과는 걸리지 않음 (경고 로그)
+        Prepare(enemyMulCard);
+        Check("J6 적 대상 곱셈 카드 - 카드 사용은 성공", combat.PlayCard(0) ? 1 : 0, 1);
+        Check("J7 에너지는 지불 (3 → 2)", p.energy, 2);
+        Check("J8 1번 적 효과 0개", enemyA.combatant.statusEffects.Count, 0);
+        Check("J9 로그 '효과 없음' (" + LastLog() + ")", LastLog().EndsWith("효과 없음") ? 1 : 0, 1);
+        Check("J10 카드는 버림 더미로", combat.cardManager.discardPile.Count, 1);
+    }
+
+    // ----- 6-B 도우미 -----
+
+    private void CreatePlayCards()
+    {
+        addCard = MakeMathCard("덧셈 강화", StatusEffectType.MathAttackUp, 2, 3, "+2", "+3");
+        mulCard = MakeMathCard("곱셈 증폭", StatusEffectType.AttackMultiplier, 2, 3, "×2", "×3");
+        enemyMulCard = MakeMathCard("적대상곱셈", StatusEffectType.AttackMultiplier, 2, 3, "×2", "×3");
+        enemyMulCard.targetType = TargetType.SingleEnemy;   // 데이터 실수 재현용
+        focusCard = MakePlayCard("집중", CardType.Buff, TargetType.Self, 2, 3);
+        focusCard.statusEffect = StatusEffectType.AttackUp;
+        focusCard.duration = 2;
+        strikeCard = MakePlayCard("타격", CardType.Attack, TargetType.SingleEnemy, 6, 9);
+        sweepCard = MakePlayCard("휩쓸기", CardType.Attack, TargetType.AllEnemies, 4, 6);
+        randomCard = MakePlayCard("난사", CardType.Attack, TargetType.RandomEnemy, 7, 10);
+        guardCard = MakePlayCard("수비", CardType.Defend, TargetType.Self, 5, 8);
+    }
+
+    private void DestroyPlayCards()
+    {
+        DestroyTemp(addCard);
+        DestroyTemp(mulCard);
+        DestroyTemp(enemyMulCard);
+        DestroyTemp(focusCard);
+        DestroyTemp(strikeCard);
+        DestroyTemp(sweepCard);
+        DestroyTemp(randomCard);
+        DestroyTemp(guardCard);
+    }
+
+    private CardData MakePlayCard(string cardName, CardType type, TargetType target, int value, int upgradedValue)
+    {
+        CardData card = ScriptableObject.CreateInstance<CardData>();
+        card.cardName = cardName;
+        card.type = type;
+        card.targetType = target;
+        card.cost = 1;
+        card.value = value;
+        card.upgradedValue = upgradedValue;
+        return card;
+    }
+
+    /// <summary>같은 오브젝트의 CombatManager와 적 2마리를 확인한다. 없으면 FAIL 1개를 남기고 6-B 실전 구역을 건너뛴다.</summary>
+    private bool SetupCombat()
+    {
+        combat = GetComponent<CombatManager>();
+        if (combat == null || combat.player == null || combat.cardManager == null || combat.enemies == null || combat.enemies.Count < 2)
+        {
+            failCount++;
+            Debug.LogError("FAIL  6-B 준비 실패: 같은 오브젝트에 CombatManager(Player·CardManager 연결, 적 2마리)가 필요하다. (SampleScene의 CombatManager 오브젝트에 붙이자)");
+            return false;
+        }
+        p = combat.player;
+        enemyA = combat.enemies[0];
+        enemyB = combat.enemies[1];
+        return true;
+    }
+
+    // 새 런 + 새 전투를 시작하고(적 체력 40, 에너지 3), 손패를 지정한 카드들로 바꾼 뒤 1번 적을 대상으로 고른다.
+    private void Prepare(params CardData[] handCards)
+    {
+        combat.StartRun();
+        combat.StartBattle();
+        SetHand(handCards);
+        combat.SelectEnemy(0);
+    }
+
+    private void SetHand(params CardData[] handCards)
+    {
+        combat.cardManager.hand.Clear();
+        foreach (CardData card in handCards)
+        {
+            combat.cardManager.hand.Add(new CardInstance(card));
+        }
+    }
+
+    private void AddUpgraded(CardData data)
+    {
+        combat.cardManager.hand.Add(Upgraded(data));
+    }
+
+    private CardInstance Upgraded(CardData data)
+    {
+        CardInstance card = new CardInstance(data);
+        card.Upgrade();
+        return card;
+    }
+
+    // 플레이어에게 효과를 직접 건다 (지속 1). 플레이어에게 공격력 감소가 걸리는 수단이 게임에 없어서 테스트에서 직접 건다.
+    private void Buff(StatusEffectType type, int amount)
+    {
+        p.combatant.ApplyStatus(type, amount, 1);
+    }
+
+    // 손패 handIndex번째 카드의 보정 반영 설명 (UI와 같은 호출)
+    private string HandDesc(int handIndex)
+    {
+        return CardDescription.Get(combat.cardManager.hand[handIndex], p.combatant);
+    }
+
+    // 1번 적을 대상으로 손패 handIndex번째 카드를 쓰고, 1번 적이 잃은 체력을 돌려준다. (방어도 0 전제)
+    private int Hit(int handIndex)
+    {
+        combat.SelectEnemy(0);
+        int before = enemyA.combatant.currentHp;
+        combat.PlayCard(handIndex);
+        return before - enemyA.combatant.currentHp;
+    }
+
+    // 손패 첫 카드의 설명을 확인한 뒤 실제로 써서, 설명 숫자와 같은 피해가 들어가는지 확인한다. (2개 검사)
+    private void DescAndHit(string name, string expectedDesc, int expectedDamage)
+    {
+        CheckText(name + " - 설명", HandDesc(0), expectedDesc);
+        Check(name + " - 실제 피해 = 설명 숫자", Hit(0), expectedDamage);
+    }
+
+    private string LastLog()
+    {
+        return BattleLog.GetRecentText(1);
+    }
+
+    private int Amount(Combatant target, StatusEffectType type)
+    {
+        StatusEffect effect = target.FindStatus(type);
+        return effect != null ? effect.amount : 0;
+    }
+
+    private int Turns(Combatant target, StatusEffectType type)
+    {
+        StatusEffect effect = target.FindStatus(type);
+        return effect != null ? effect.turnsLeft : 0;
     }
 
     // ---------------------------------------------------------------

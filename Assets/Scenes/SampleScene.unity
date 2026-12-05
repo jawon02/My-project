@@ -136,6 +136,7 @@ GameObject:
   - component: {fileID: 155731905}
   - component: {fileID: 155731906}
   - component: {fileID: 155731907}
+  - component: {fileID: 155731908}
   m_Layer: 0
   m_Name: CombatManager
   m_TagString: Untagged
@@ -277,6 +278,18 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RestartTest
   combat: {fileID: 155731900}
+--- !u!114 &155731908
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 155731898}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 77be1cd49ba60a04bb56a80a20881240, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MathFormulaTest
 --- !u!1 &300289436
 GameObject:
   m_ObjectHideFlags: 0
@@ -607,6 +620,7 @@ MonoBehaviour:
   special: {fileID: 11400000, guid: 9ffe3987d58c71846ab3f03f5441d088, type: 2}
   dummyEnemy:
     displayName: 
+    isPlayer: 0
     maxHp: 40
     currentHp: 32
     block: 0
@@ -628,6 +642,7 @@ MonoBehaviour:
   cardManager: {fileID: 2061120271}
   combatant:
     displayName: "\uD50C\uB808\uC774\uC5B4"
+    isPlayer: 1
     maxHp: 70
     currentHp: 70
     block: 0
@@ -681,6 +696,7 @@ MonoBehaviour:
   enemy: {fileID: 1302103468}
   dummyPlayer:
     displayName: 
+    isPlayer: 0
     maxHp: 70
     currentHp: 46
     block: 0
@@ -700,6 +716,7 @@ MonoBehaviour:
   data: {fileID: 11400000, guid: 93cf3f7e531234645ad396a68aafa736, type: 2}
   combatant:
     displayName: "2\uBC88 \uC2AC\uB77C\uC784"
+    isPlayer: 0
     maxHp: 40
     currentHp: 40
     block: 0
@@ -754,6 +771,7 @@ MonoBehaviour:
   enemy: {fileID: 1485952933}
   dummyPlayer:
     displayName: 
+    isPlayer: 0
     maxHp: 70
     currentHp: 46
     block: 0
@@ -773,6 +791,7 @@ MonoBehaviour:
   data: {fileID: 11400000, guid: 93cf3f7e531234645ad396a68aafa736, type: 2}
   combatant:
     displayName: "1\uBC88 \uC2AC\uB77C\uC784"
+    isPlayer: 0
     maxHp: 40
     currentHp: 40
     block: 0
@@ -825,6 +844,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CombatantTest
   combatant:
     displayName: 
+    isPlayer: 0
     maxHp: 70
     currentHp: 0
     block: 0
@@ -922,9 +942,7 @@ MonoBehaviour:
   - data: {fileID: 11400000, guid: 9ffe3987d58c71846ab3f03f5441d088, type: 2}
     isUpgraded: 0
   drawPile:
-  - data: {fileID: 11400000, guid: 717dc9b8e2ff79d41ba3df3e40243ff1, type: 2}
-    isUpgraded: 0
-  - data: {fileID: 11400000, guid: 4f7f496209de9f84e97b6d2a9c057adb, type: 2}
+  - data: {fileID: 11400000, guid: 1cce00b5da91fc347b2e68d37a0736bf, type: 2}
     isUpgraded: 0
   - data: {fileID: 11400000, guid: 1cce00b5da91fc347b2e68d37a0736bf, type: 2}
     isUpgraded: 0
@@ -932,16 +950,18 @@ MonoBehaviour:
     isUpgraded: 0
   - data: {fileID: 11400000, guid: 9ffe3987d58c71846ab3f03f5441d088, type: 2}
     isUpgraded: 0
-  hand:
   - data: {fileID: 11400000, guid: 717dc9b8e2ff79d41ba3df3e40243ff1, type: 2}
+    isUpgraded: 0
+  hand:
+  - data: {fileID: 11400000, guid: 1cce00b5da91fc347b2e68d37a0736bf, type: 2}
     isUpgraded: 0
   - data: {fileID: 11400000, guid: f91d6e6daa838384987e6b3ae13e4930, type: 2}
     isUpgraded: 0
+  - data: {fileID: 11400000, guid: 4f7f496209de9f84e97b6d2a9c057adb, type: 2}
+    isUpgraded: 0
   - data: {fileID: 11400000, guid: 717dc9b8e2ff79d41ba3df3e40243ff1, type: 2}
     isUpgraded: 0
-  - data: {fileID: 11400000, guid: 1cce00b5da91fc347b2e68d37a0736bf, type: 2}
-    isUpgraded: 0
-  - data: {fileID: 11400000, guid: 1cce00b5da91fc347b2e68d37a0736bf, type: 2}
+  - data: {fileID: 11400000, guid: 717dc9b8e2ff79d41ba3df3e40243ff1, type: 2}
     isUpgraded: 0
   discardPile: []
 --- !u!4 &2061120272

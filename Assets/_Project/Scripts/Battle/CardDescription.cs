@@ -8,6 +8,8 @@
 /// - Get(card)는 기본 수치만 보여 준다.
 /// - Get(card, user)는 카드를 쓰는 사람(플레이어)의 버프 보정까지 반영한 최종 수치를 보여 준다. (Phase 5-B, Q1)
 ///   예) "적 1명에게 피해 8 (기본 6 + 보정 2)"
+///   Phase 6-B: 덧셈 보정·공격 배수도 반영. 예) "피해 20 ((기본 6 + 보정 4) × 2)"
+/// - 수학 카드(mathCategory != None) 자체 설명: "이번 턴 공격 피해 +2" / "이번 턴 공격 피해 ×2" (Phase 6-B)
 ///
 /// 로직 쪽 정적 클래스라서 UI는 결과 문자열만 읽는다.
 /// 새 카드 종류가 생기면 Get()의 switch에 한 칸 추가하면 된다.
@@ -44,8 +46,10 @@ public static class CardDescription
                 case TargetType.RandomEnemy: prefix = "무작위 적 1명에게 피해 "; break;
                 default: return Get(card);   // Self 공격 = 사용 불가 문구 그대로
             }
-            int finalDamage = user.GetFinalAttack(baseValue);   // 실제 공격과 같은 계산
-            return prefix + finalDamage + ModifierText(baseValue, user.GetAttackModifier());
+            // 실제 공격(PlayerController)과 같은 계산: Max(0, (기본 + 보정 + 덧셈 보정) × 배수) (Phase 6-B)
+            int finalDamage = user.GetFinalCardAttack(baseValue);
+            return prefix + finalDamage
+                   + GetAttackFormulaText(baseValue, user.GetCardAttackModifier(), user.GetAttackMultiplier());
         }
 
         if (card.Type == CardType.Defend)
@@ -55,6 +59,30 @@ public static class CardDescription
         }
 
         return Get(card);   // Buff / Special은 기존 문장 그대로
+    }
+
+    /// <summary>
+    /// 공격 카드 계산 근거 괄호 글 (Phase 6-B, 사용자 승인 표기). 카드 설명과 플레이어 공격 로그가 함께 쓴다.
+    /// modifier = 공격력 증가 - 공격력 감소 + 덧셈 보정 (합친 숫자 하나), multiplier = 공격 배수 (없으면 1)
+    /// - 배수 1: 기존 5-B 표기 그대로 → "" / " (기본 6 + 보정 2)" / " (기본 6 - 보정 2)"
+    /// - 배수만: " (기본 6 × 2)"
+    /// - 보정 + 배수: " ((기본 6 + 보정 4) × 2)" / " ((기본 6 - 보정 2) × 2)"
+    ///   (최소 0이 적용돼도 보정은 실제 값 그대로: " ((기본 6 - 보정 8) × 2)")
+    /// </summary>
+    public static string GetAttackFormulaText(int baseValue, int modifier, int multiplier)
+    {
+        if (multiplier == 1)
+        {
+            return ModifierText(baseValue, modifier);
+        }
+        if (modifier == 0)
+        {
+            return " (기본 " + baseValue + " × " + multiplier + ")";
+        }
+        string inner = (modifier > 0)
+            ? "기본 " + baseValue + " + 보정 " + modifier
+            : "기본 " + baseValue + " - 보정 " + (-modifier);
+        return " ((" + inner + ") × " + multiplier + ")";
     }
 
     /// <summary>보정 괄호 글. 보정 0 = "" / 2 = " (기본 6 + 보정 2)" / -2 = " (기본 6 - 보정 2)"</summary>
@@ -107,6 +135,18 @@ public static class CardDescription
                 if (value <= 0 || card.Duration <= 0)
                 {
                     return "효과 없음";
+                }
+                // 수학 카드 (Phase 6-B, 사용자 승인 Q7): mathCategory가 None이 아닌 카드만 별도 문구
+                //  지속 1 = "이번 턴 공격 피해 +2" / "이번 턴 공격 피해 ×2" (강화 시 강화 수치)
+                //  지속 2 이상 = "공격 피해 +2 (2턴)"
+                if (card.MathCategory != MathCategory.None)
+                {
+                    string stat = StatusEffect.GetStatText(card.StatusEffect, value);
+                    if (card.Duration == 1)
+                    {
+                        return GetBuffTargetPrefix(card.TargetType) + "이번 턴 " + stat;
+                    }
+                    return GetBuffTargetPrefix(card.TargetType) + stat + " (" + card.Duration + "턴)";
                 }
                 // 예) "공격력 +2 (2턴)" / "적 1명의 공격력 -2 (2턴)"
                 return GetBuffTargetPrefix(card.TargetType)
