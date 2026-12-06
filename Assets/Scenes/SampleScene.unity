@@ -137,6 +137,7 @@ GameObject:
   - component: {fileID: 155731906}
   - component: {fileID: 155731907}
   - component: {fileID: 155731908}
+  - component: {fileID: 155731909}
   m_Layer: 0
   m_Name: CombatManager
   m_TagString: Untagged
@@ -290,6 +291,19 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 77be1cd49ba60a04bb56a80a20881240, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MathFormulaTest
+--- !u!114 &155731909
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 155731898}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9136c476caf7aa44797eaef8c3923015, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::RunFlowTest
+  combat: {fileID: 0}
 --- !u!1 &300289436
 GameObject:
   m_ObjectHideFlags: 0
