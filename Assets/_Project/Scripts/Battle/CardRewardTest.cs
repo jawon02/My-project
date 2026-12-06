@@ -9,7 +9,7 @@ using UnityEngine;
 ///       승리는 RunFlowTest와 같은 실제 경로(임시 처치 카드를 손패에 넣고 PlayCard)로 만든다.
 ///
 /// 전제: CombatManager의 Enemies 리스트에 적 2마리(슬라임), 시작 덱 10장 (기존 테스트와 같은 구성)
-/// 기대 결과: PASS 69 / FAIL 0  (A 6 / B 15 / C 32 / D 8 / E 7 / F 1)
+/// 기대 결과: PASS 85 / FAIL 0  (A 6 / B 15 / C 32 / D 8 / E 7 / F 1 / G 16 — G는 Phase 7-C 보상 로그·새 런)
 /// </summary>
 public class CardRewardTest : MonoBehaviour
 {
@@ -242,6 +242,47 @@ public class CardRewardTest : MonoBehaviour
         run.StartNewRun();
         WinAndCheck();
         CheckBool("F1 같은 시드의 새 런 → 같은 첫 보상 후보", SameList(firstOffer, run.currentRewardOffer), true);
+
+        // ===== G. 보상 로그 + 클리어·패배 후 새 런 (Phase 7-C) =====
+        // 다음 전투 시작이 화면 로그를 비우므로, 획득/건너뛰기 로그가 "다음 전투가 시작된 뒤에도" 남아 있어야 한다.
+        run.rewardPool = MakePool(fullPool);
+        run.StartNewRun();
+        WinAndCheck();
+        CardData gChosen = run.currentRewardOffer.Count > 0 ? run.currentRewardOffer[0] : null;
+        CheckBool("G1 전투 1 승리 후 ChooseReward 성공", run.ChooseReward(0), true);
+        string gLog = BattleLog.GetRecentText(5);
+        CheckBool("G2 다음 전투 시작 뒤 로그에 '카드 이름 획득'", gChosen != null && gLog.Contains(gChosen.cardName + " 획득"), true);
+        CheckBool("G3 로그의 덱 장수 = 런 덱 장수", gLog.Contains("(덱 " + cm.runDeck.Count + "장)"), true);
+        Check("G4 획득 후 전투 번호 2", run.currentBattle, 2);
+
+        WinAndCheck();
+        CheckBool("G5 전투 2 승리 후 SkipReward 성공", run.SkipReward(), true);
+        gLog = BattleLog.GetRecentText(5);
+        CheckBool("G6 다음 전투 시작 뒤 로그에 '보상을 건너뛰었다'", gLog.Contains("보상을 건너뛰었다"), true);
+        CheckBool("G7 이전 전투의 획득 로그는 지워짐", gChosen != null && !gLog.Contains(gChosen.cardName + " 획득"), true);
+
+        // 클리어 → 새 런 (체력을 깎아 두고 최대로 돌아오는지 본다)
+        WinAndCheck();
+        CheckBool("G8 마지막 전투 승리 → Cleared", run.runState == RunState.Cleared, true);
+        c.player.combatant.currentHp = 5;
+        run.StartNewRun();
+        Check("G9 클리어 후 새 런 → 전투 1", run.currentBattle, 1);
+        Check("G10 클리어 후 새 런 → 덱 시작 장수", cm.runDeck.Count, deck0);
+        Check("G11 클리어 후 새 런 → 체력 최대", c.player.combatant.currentHp, c.player.combatant.maxHp);
+        CheckBool("G12 클리어 후 새 런 → InBattle", run.runState == RunState.InBattle, true);
+
+        // 패배 → 새 런 (패배 상태는 직접 설정해서 만든다. 패배 처리 자체는 RunFlowTest·CombatManagerTest가 확인)
+        WinAndCheck();
+        run.ChooseReward(0);   // 덱을 1장 늘려 두고, 새 런에서 시작 장수로 돌아오는지 본다
+        c.player.combatant.currentHp = 5;
+        c.state = BattleState.Defeat;
+        run.CheckBattleResult();
+        bool failed = run.runState == RunState.Failed;
+        run.StartNewRun();
+        CheckBool("G13 패배 → Failed 후 새 런 → 전투 1", failed && run.currentBattle == 1, true);
+        Check("G14 패배 후 새 런 → 덱 시작 장수", cm.runDeck.Count, deck0);
+        Check("G15 패배 후 새 런 → 체력 최대", c.player.combatant.currentHp, c.player.combatant.maxHp);
+        CheckBool("G16 패배 후 새 런 → InBattle", run.runState == RunState.InBattle, true);
 
         // ===== 정리: 임시 RunManager·카드·풀 제거, 전투를 처음 상태로 =====
         DestroyImmediate(run);

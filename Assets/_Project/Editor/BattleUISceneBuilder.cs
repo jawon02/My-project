@@ -49,6 +49,11 @@ public static class BattleUISceneBuilder
     private const string Phase4ScenePath = "Assets/Scenes/BattleUITest_Phase4.unity";   // Phase 5-C 테스트 구성 씬
     private const int Phase4PlayerMaxHp = 20;   // 테스트 구성 씬의 Player에만 적용 (패배 화면 확인용, 정식 값 70은 그대로)
     private const string Phase6ScenePath = "Assets/Scenes/BattleUITest_Phase6.unity";   // Phase 6-C 수학 카드 테스트 씬
+    private const string MainRunScenePath = "Assets/Scenes/MainRun.unity";                // Phase 7-C 정식 런 씬
+    private const string StandardPoolPath = "Assets/_Project/Data/Pools/StandardCardPool.asset";   // 정식 보상 카드 풀
+    private const int RewardSlotCount = 3;                                                // 보상 카드 칸 수
+    private const string MainRunTestScenePath = "Assets/Scenes/MainRun_Test.unity";       // Phase 7-C 런 수동 테스트 씬 (빌드 제외)
+    private const int TestRunSlimeHp = 15;                                                // 테스트 슬라임 체력 (처음 만들 때만 사용)
 
     private const string FontFolder = "Assets/_Project/Fonts";
     private const string RegularTtfPath = FontFolder + "/NotoSansKR-Regular.ttf";
@@ -101,6 +106,103 @@ public static class BattleUISceneBuilder
 
         // playerMaxHp = 0 → PlayerController 기본값(70)을 그대로 쓴다
         BuildScene(ScenePath, startingDeck, new List<EnemyData> { slime, slime }, 0);
+    }
+
+    /// <summary>
+    /// 정식 런 씬 (Phase 7-C): Build Battle UI Scene과 같은 구성 + RunManager.
+    /// 정식 시작 덱 10장, 슬라임 2, 체력 70(기본값), 전투 3번, 보상 풀 = Data/Pools/StandardCardPool, 보상 시드 0(무작위).
+    /// 런 시작은 RunManager가 한다 (CombatManager.startOnPlay = false → 런이 두 번 시작되지 않게).
+    /// </summary>
+    [MenuItem("Tools/Math Roguelike/Build MainRun Scene")]
+    public static void BuildMainRunScene()
+    {
+        if (!CanBuild("Build MainRun Scene"))
+        {
+            return;
+        }
+
+        List<CardData> startingDeck = LoadStartingDeck();
+        EnemyData slime = AssetDatabase.LoadAssetAtPath<EnemyData>(EnemyFolder + "/Slime.asset");
+        CardPool pool = AssetDatabase.LoadAssetAtPath<CardPool>(StandardPoolPath);
+        if (startingDeck == null || slime == null || pool == null)
+        {
+            EditorUtility.DisplayDialog("데이터 없음",
+                "카드·적·카드 풀 에셋 중 찾지 못한 것이 있습니다.\n" + StandardPoolPath + "\n콘솔 에러를 확인해 주세요.", "확인");
+            return;
+        }
+
+        BuildScene(MainRunScenePath, startingDeck, new List<EnemyData> { slime, slime }, 0, pool, true);
+    }
+
+    /// <summary>
+    /// 런 수동 테스트 씬 (Phase 7-C): MainRun과 같은 구성인데 적만 체력 15의 "테스트 슬라임"(Data/Test)이다.
+    /// 정식 슬라임(체력 40)으로는 전투 3까지 이기기 어려워서, 런 클리어 확인용으로 따로 둔다.
+    /// 정식 MainRun 씬·정식 Slime.asset은 바뀌지 않고, 빌드 씬 목록에도 넣지 않는다.
+    /// </summary>
+    [MenuItem("Tools/Math Roguelike/Build MainRun Test Scene")]
+    public static void BuildMainRunTestScene()
+    {
+        if (!CanBuild("Build MainRun Test Scene"))
+        {
+            return;
+        }
+
+        List<CardData> startingDeck = LoadStartingDeck();
+        EnemyData slime = AssetDatabase.LoadAssetAtPath<EnemyData>(EnemyFolder + "/Slime.asset");
+        CardPool pool = AssetDatabase.LoadAssetAtPath<CardPool>(StandardPoolPath);
+        if (startingDeck == null || slime == null || pool == null)
+        {
+            EditorUtility.DisplayDialog("데이터 없음",
+                "카드·적·카드 풀 에셋 중 찾지 못한 것이 있습니다.\n" + StandardPoolPath + "\n콘솔 에러를 확인해 주세요.", "확인");
+            return;
+        }
+
+        EnsureTestFolder();
+        EnemyData testSlime = GetOrCreateTestSlime(slime);
+        BuildScene(MainRunTestScenePath, startingDeck, new List<EnemyData> { testSlime, testSlime }, 0, pool, true);
+    }
+
+    /// <summary>
+    /// 테스트 슬라임 (Data/Test/Test_RunSlime.asset): 정식 슬라임을 복사해서 이름과 체력(15)만 바꾼다. 행동 패턴은 정식과 같다.
+    /// 이미 있으면 새로 만들지도, 값을 바꾸지도 않는다. (체력은 인스펙터에서 바꿀 수 있다)
+    /// </summary>
+    private static EnemyData GetOrCreateTestSlime(EnemyData formalSlime)
+    {
+        string path = TestFolder + "/Test_RunSlime.asset";
+        EnemyData existing = AssetDatabase.LoadAssetAtPath<EnemyData>(path);
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        EnemyData enemy = Object.Instantiate(formalSlime);   // 정식 슬라임의 값 전체를 복사 (원본은 그대로)
+        enemy.enemyName = "테스트 슬라임";
+        enemy.maxHp = TestRunSlimeHp;
+        AssetDatabase.CreateAsset(enemy, path);
+        AssetDatabase.SaveAssets();
+        Debug.Log("[BattleUISceneBuilder] 테스트 적 생성: " + path + " (체력 " + TestRunSlimeHp + ")");
+        return enemy;
+    }
+
+    /// <summary>
+    /// 빌드 씬 등록 (Phase 7-C): File > Build Profiles의 씬 목록을 [MainRun] 하나로 설정한다.
+    /// SampleScene·테스트 씬은 목록에서만 빠지고 파일은 그대로 남는다. (Unity API로 설정, 설정 파일을 직접 고치지 않음)
+    /// MainRun 수동 테스트를 통과한 뒤에 실행한다.
+    /// </summary>
+    [MenuItem("Tools/Math Roguelike/Register MainRun Build Scene")]
+    public static void RegisterMainRunBuildScene()
+    {
+        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(MainRunScenePath) == null)
+        {
+            EditorUtility.DisplayDialog("Register MainRun Build Scene",
+                "MainRun 씬이 없습니다.\n" + MainRunScenePath + "\n\n먼저 Build MainRun Scene 메뉴를 실행해 주세요.", "확인");
+            return;
+        }
+        EditorBuildSettings.scenes = new EditorBuildSettingsScene[]
+        {
+            new EditorBuildSettingsScene(MainRunScenePath, true)
+        };
+        Debug.Log("[BattleUISceneBuilder] 빌드 씬 목록을 [" + MainRunScenePath + "] 하나로 설정했다. (다른 씬 파일은 그대로)");
     }
 
     /// <summary>
@@ -240,8 +342,11 @@ public static class BattleUISceneBuilder
     /// <summary>
     /// 씬을 열거나 새로 만들고, 이 메뉴가 만드는 루트 오브젝트를 지운 뒤 다시 만들어 저장한다. (두 메뉴 공용)
     /// playerMaxHp: 0이면 PlayerController 기본값을 그대로 쓰고, 0보다 크면 이 씬의 Player에만 그 값을 넣는다.
+    /// addRunManager (Phase 7-C): true면 [Battle]에 RunManager를 추가하고 화면(BattleUI·보상 칸)에 연결한다. (MainRun 전용)
+    ///  false(기본)면 지금까지와 똑같다.
     /// </summary>
-    private static void BuildScene(string scenePath, List<CardData> deck, List<EnemyData> enemyDatas, int playerMaxHp)
+    private static void BuildScene(string scenePath, List<CardData> deck, List<EnemyData> enemyDatas, int playerMaxHp,
+                                   CardPool runRewardPool = null, bool addRunManager = false)
     {
         // 씬 열기 (지금 열린 씬에 저장 안 한 변경이 있으면 저장할지 먼저 묻는다)
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
@@ -271,6 +376,11 @@ public static class BattleUISceneBuilder
         CombatManager combat = BuildBattleObjects(deck, enemyDatas, playerMaxHp);
         GameObject canvas = BuildCanvas(combat);
         BuildEventSystem();
+
+        if (addRunManager)
+        {
+            AddRunManager(combat, canvas.GetComponent<BattleUI>(), runRewardPool);
+        }
 
         // 키보드 충돌 방지: 모든 버튼·Selectable의 Navigation을 None으로 (방향키·Tab으로 UI가 움직이지 않게, 꺼진 결과 패널 버튼 포함)
         foreach (Selectable selectable in canvas.GetComponentsInChildren<Selectable>(true))
@@ -554,6 +664,37 @@ public static class BattleUISceneBuilder
         return combat;
     }
 
+    /// <summary>
+    /// RunManager 추가 (Phase 7-C, MainRun 전용). [Battle] 아래에 만들고 BattleUI·보상 칸에 연결한다.
+    /// 런 시작은 RunManager가 하므로 CombatManager의 자동 시작은 끈다. (켜 두면 런이 두 번 시작된다)
+    /// </summary>
+    private static void AddRunManager(CombatManager combat, BattleUI ui, CardPool rewardPool)
+    {
+        RunManager run = new GameObject("RunManager").AddComponent<RunManager>();
+        run.transform.SetParent(combat.transform.parent, false);
+        run.combat = combat;
+        run.totalBattles = 3;
+        run.startOnPlay = true;
+        run.rewardPool = rewardPool;
+        run.rewardSeed = 0;          // 0 = 매번 무작위
+        combat.startOnPlay = false;
+
+        if (ui != null)
+        {
+            ui.runManager = run;
+            if (ui.rewardSlots != null)
+            {
+                foreach (RewardCardSlotUI slot in ui.rewardSlots)
+                {
+                    if (slot != null)
+                    {
+                        slot.runManager = run;   // 클릭 → run.ChooseReward(칸 번호)
+                    }
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------
     // 화면 UI ([BattleUI])
     // ---------------------------------------------------------------
@@ -582,6 +723,15 @@ public static class BattleUISceneBuilder
         RectTransform logPanel = CreatePanel(rootT, "LogPanel", new Vector2(0.01f, 0.83f), new Vector2(0.99f, 0.99f), new Color(0f, 0f, 0f, 0.55f));
         ui.logText = CreateText(logPanel, "LogText", "(전투 로그)", 26, TextAlignmentOptions.TopLeft, regularFont);
         Stretch(ui.logText.rectTransform, 20, 10);
+        // Phase 7-C: 로그 패널 오른쪽 위 "전투 1/3" (RunManager가 없는 씬에서는 빈 글자)
+        ui.runProgressText = CreateText(logPanel, "RunProgressText", "", 30, TextAlignmentOptions.TopRight, boldFont);
+        RectTransform progressRect = ui.runProgressText.rectTransform;
+        progressRect.anchorMin = new Vector2(0.75f, 0f);
+        progressRect.anchorMax = new Vector2(1f, 1f);
+        progressRect.offsetMin = new Vector2(0f, 10f);
+        progressRect.offsetMax = new Vector2(-20f, -10f);
+        ui.runProgressText.color = new Color(1f, 0.85f, 0.35f, 1f);
+        ui.runProgressText.raycastTarget = false;
 
         // --- 왼쪽: 플레이어 ---
         RectTransform playerPanel = CreatePanel(rootT, "PlayerPanel", new Vector2(0.01f, 0.41f), new Vector2(0.22f, 0.81f), new Color(0.14f, 0.18f, 0.26f, 0.95f));
@@ -634,12 +784,42 @@ public static class BattleUISceneBuilder
         AddVerticalLayout(pilePanel.gameObject, 14, 20);
         ui.drawPileText = CreateText(pilePanel, "DrawPileText", "뽑기 더미", 28, TextAlignmentOptions.Center, regularFont);
         ui.discardPileText = CreateText(pilePanel, "DiscardPileText", "버림 더미", 28, TextAlignmentOptions.Center, regularFont);
+        ui.deckCountText = CreateText(pilePanel, "DeckCountText", "덱", 26, TextAlignmentOptions.Center, regularFont);   // Phase 7-C: 런 덱 장수
+        ui.deckCountText.color = new Color(0.6f, 0.85f, 1f, 1f);
 
         // --- 오른쪽 아래: 에너지 + 턴 종료 버튼 ---
         RectTransform energyPanel = CreatePanel(rootT, "EnergyPanel", new Vector2(0.88f, 0.02f), new Vector2(0.99f, 0.39f), new Color(0.14f, 0.14f, 0.18f, 0.95f));
         AddVerticalLayout(energyPanel.gameObject, 14, 20);
         ui.energyText = CreateText(energyPanel, "EnergyText", "에너지", 34, TextAlignmentOptions.Center, boldFont);
         ui.endTurnButton = CreateButton(energyPanel, "EndTurnButton", "턴 종료", 30);   // 클릭 연결은 BattleUI.Start()가 한다
+
+        // --- 가운데: 카드 보상 패널 (Phase 7-C) ---
+        // 화면 전체를 덮는 반투명 판(Image)이 클릭을 받아서, 패널이 켜져 있는 동안 뒤의 손패·적·턴 종료 버튼은 눌리지 않는다.
+        // 모든 씬에 만들어지지만 BattleUI에 RunManager가 연결된 씬(MainRun)에서만 켜진다. 처음에는 꺼 둔다.
+        RectTransform rewardPanel = CreatePanel(rootT, "RewardPanel", Vector2.zero, Vector2.one, new Color(0f, 0f, 0f, 0.7f));
+        RectTransform rewardBox = CreatePanel(rewardPanel, "RewardBox", new Vector2(0.2f, 0.12f), new Vector2(0.8f, 0.88f), new Color(0.12f, 0.14f, 0.20f, 0.98f));
+        AddVerticalLayout(rewardBox.gameObject, 30, 20);
+        rewardBox.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
+        CreateText(rewardBox, "RewardTitle", "카드 보상 · 1장을 고르세요", 44, TextAlignmentOptions.Center, boldFont);
+
+        RectTransform rewardArea = CreateEmpty(rewardBox, "RewardCardArea", Vector2.zero, Vector2.one);
+        rewardArea.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;   // 남는 높이를 카드 줄이 차지
+        HorizontalLayoutGroup rewardLayout = rewardArea.gameObject.AddComponent<HorizontalLayoutGroup>();
+        rewardLayout.spacing = 30;
+        rewardLayout.childAlignment = TextAnchor.MiddleCenter;
+        rewardLayout.childControlWidth = true;
+        rewardLayout.childControlHeight = true;
+        rewardLayout.childForceExpandWidth = false;
+        rewardLayout.childForceExpandHeight = true;
+
+        ui.rewardSlots = new RewardCardSlotUI[RewardSlotCount];
+        for (int i = 0; i < RewardSlotCount; i++)
+        {
+            ui.rewardSlots[i] = CreateRewardSlot(rewardArea, i);   // runManager 연결은 AddRunManager가 한다 (MainRun만)
+        }
+        ui.skipRewardButton = CreateButton(rewardBox, "SkipRewardButton", "건너뛰기", 32);   // 클릭 연결은 BattleUI.Start()가 한다
+        ui.rewardPanel = rewardPanel.gameObject;
+        rewardPanel.gameObject.SetActive(false);
 
         // --- 가운데: 승리·패배 패널 (Phase 5-C) ---
         // 맨 마지막에 만들어 가장 위에 그려진다. 화면 전체를 덮는 반투명 판(Image)이 클릭을 받아서
@@ -650,6 +830,7 @@ public static class BattleUISceneBuilder
         resultBox.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
         ui.resultText = CreateText(resultBox, "ResultText", "승리", 80, TextAlignmentOptions.Center, boldFont);
         ui.restartButton = CreateButton(resultBox, "RestartButton", "다시 시작", 36);   // 클릭 연결은 BattleUI.Start()가 한다
+        ui.restartButtonLabel = ui.restartButton.GetComponentInChildren<TMP_Text>(true);   // Phase 7-C: "새 런" / "다시 시작"
         ui.resultPanel = resultPanel.gameObject;
         resultPanel.gameObject.SetActive(false);
 
@@ -700,6 +881,29 @@ public static class BattleUISceneBuilder
         slot.costText.color = new Color(0.6f, 0.85f, 1f, 1f);
         slot.typeText = CreateText(cardRect, "TypeText", "종류 · 대상", 20, TextAlignmentOptions.Center, regularFont);
         slot.descriptionText = CreateText(cardRect, "DescriptionText", "효과 설명", 22, TextAlignmentOptions.Center, regularFont);
+        return slot;
+    }
+
+    /// <summary>보상 카드 칸 (Phase 7-C). 손패 카드 칸과 같은 모양 + 등급 글자. 크기는 손패 칸보다 조금 크다.</summary>
+    private static RewardCardSlotUI CreateRewardSlot(Transform parent, int index)
+    {
+        RectTransform cardRect = CreatePanel(parent, "RewardSlot_" + (index + 1), Vector2.zero, Vector2.one, new Color(0.16f, 0.22f, 0.32f, 0.98f));
+        LayoutElement layout = cardRect.gameObject.AddComponent<LayoutElement>();
+        layout.minWidth = 200;
+        layout.preferredWidth = 280;
+        AddVerticalLayout(cardRect.gameObject, 14, 8);
+
+        RewardCardSlotUI slot = cardRect.gameObject.AddComponent<RewardCardSlotUI>();
+        slot.slotIndex = index;
+        slot.background = cardRect.GetComponent<Image>();
+        slot.rarityText = CreateText(cardRect, "RarityText", "일반", 22, TextAlignmentOptions.Center, boldFont);
+        slot.nameText = CreateText(cardRect, "NameText", "카드 이름", 30, TextAlignmentOptions.Center, boldFont);
+        slot.formulaText = CreateText(cardRect, "FormulaText", "공식", 34, TextAlignmentOptions.Center, boldFont);
+        slot.formulaText.color = new Color(1f, 0.85f, 0.35f, 1f);
+        slot.costText = CreateText(cardRect, "CostText", "비용", 24, TextAlignmentOptions.Center, regularFont);
+        slot.costText.color = new Color(0.6f, 0.85f, 1f, 1f);
+        slot.typeText = CreateText(cardRect, "TypeText", "종류 · 대상", 22, TextAlignmentOptions.Center, regularFont);
+        slot.descriptionText = CreateText(cardRect, "DescriptionText", "효과 설명", 24, TextAlignmentOptions.Center, regularFont);
         return slot;
     }
 

@@ -15,6 +15,8 @@ using UnityEngine.UI;
 /// 클릭 입력 (Phase 5-B): 카드 칸 → CardSlotUI, 적 칸 → EnemySlotUI, 턴 종료 버튼 → 여기서 연결.
 ///  모두 CombatManager의 입력 함수(InputPlayCard / InputSelectEnemy / InputEndTurn)를 부른다. 키보드와 같은 함수다.
 /// 승리·패배 화면 (Phase 5-C): 전투가 끝나면 결과 패널을 켠다. "다시 시작" 버튼 → CombatManager.RestartRun().
+/// 런 화면 (Phase 7-C): RunManager 칸이 채워진 씬(MainRun)에서만 보상 화면·런 클리어/패배·"전투 1/3"을 보여 준다.
+///  다시 시작/새 런 → RunManager.StartNewRun(), 보상 카드 → RunManager.ChooseReward, 건너뛰기 → RunManager.SkipReward.
 /// </summary>
 public class BattleUI : MonoBehaviour
 {
@@ -50,9 +52,18 @@ public class BattleUI : MonoBehaviour
     public GameObject resultPanel;        // 화면 전체를 덮는 반투명 판. 켜져 있으면 뒤의 카드·적·버튼 클릭을 막는다
     public TMP_Text resultText;           // "승리" / "패배"
     public Button restartButton;          // 클릭 → CombatManager.RestartRun() (마우스만. 키보드로는 눌리지 않는다)
+    public TMP_Text restartButtonLabel;   // 버튼 글자 ("다시 시작" / 런 클리어 시 "새 런", Phase 7-C)
+
+    [Header("런 (Phase 7-C) — RunManager가 있는 씬에서만 쓰인다. 비어 있으면 기존 단일 전투 화면 그대로")]
+    public RunManager runManager;
+    public TMP_Text runProgressText;      // 위쪽 "전투 1/3"
+    public TMP_Text deckCountText;        // 왼쪽 아래 "덱 10장"
+    public GameObject rewardPanel;        // 보상 화면 (화면 전체 반투명 판. 켜져 있으면 뒤의 손패·적 클릭을 막는다)
+    public RewardCardSlotUI[] rewardSlots;   // 보상 카드 칸 (최대 3개)
+    public Button skipRewardButton;       // 클릭 → RunManager.SkipReward() (마우스만)
 
     // ---------------------------------------------------------------
-    // 버튼 연결 (턴 종료: Phase 5-B / 다시 시작: Phase 5-C)
+    // 버튼 연결 (턴 종료: Phase 5-B / 다시 시작: Phase 5-C / 건너뛰기: Phase 7-C)
     // ---------------------------------------------------------------
 
     private void Start()
@@ -65,14 +76,34 @@ public class BattleUI : MonoBehaviour
         {
             restartButton.onClick.AddListener(OnRestartClicked);
         }
+        if (skipRewardButton != null)
+        {
+            skipRewardButton.onClick.AddListener(OnSkipRewardClicked);
+        }
     }
 
-    /// <summary>다시 시작 버튼 클릭 → 새 런 + 새 전투 (초기화는 로직이 한다)</summary>
+    /// <summary>
+    /// 다시 시작(또는 새 런) 버튼 클릭 → 새 런 + 새 전투 (초기화는 로직이 한다)
+    /// RunManager가 있으면 RunManager.StartNewRun()을 불러서 런 상태(전투 번호 등)도 함께 처음으로 돌린다.
+    /// </summary>
     private void OnRestartClicked()
     {
-        if (combat != null)
+        if (runManager != null)
+        {
+            runManager.StartNewRun();
+        }
+        else if (combat != null)
         {
             combat.RestartRun();
+        }
+    }
+
+    /// <summary>보상 건너뛰기 버튼 클릭 → 카드 없이 다음 전투 (보상 대기 중이 아니면 로직이 무시한다)</summary>
+    private void OnSkipRewardClicked()
+    {
+        if (runManager != null)
+        {
+            runManager.SkipReward();
         }
     }
 
@@ -104,24 +135,105 @@ public class BattleUI : MonoBehaviour
         UpdateEnemies();
         UpdateHand(cards);
         UpdatePiles(cards);
+        UpdateRunProgress();
+        UpdateReward();
         UpdateResult();
     }
 
-    /// <summary>전투가 끝났으면(승리·패배) 결과 패널을 켜고, 아니면 끈다.</summary>
+    /// <summary>
+    /// 결과 패널.
+    /// - RunManager가 없는 씬: 전투가 끝났으면(승리·패배) 켠다. (기존 그대로)
+    /// - RunManager가 있는 씬: 런 클리어 → "런 클리어" + "새 런" / 런 실패 → "패배" + "다시 시작".
+    ///   중간 전투 승리(보상 대기)에는 결과 패널 대신 보상 패널이 뜬다.
+    /// </summary>
     private void UpdateResult()
     {
         if (resultPanel == null)
         {
             return;
         }
-        bool over = combat.IsBattleOver;
-        if (resultPanel.activeSelf != over)
+
+        bool show;
+        string title = "";
+        string buttonLabel = "다시 시작";
+        if (runManager != null)
         {
-            resultPanel.SetActive(over);
+            show = runManager.runState == RunState.Cleared || runManager.runState == RunState.Failed;
+            if (runManager.runState == RunState.Cleared)
+            {
+                title = "런 클리어";
+                buttonLabel = "새 런";
+            }
+            else
+            {
+                title = "패배";
+            }
         }
-        if (over)
+        else
         {
-            SetText(resultText, combat.state == BattleState.Victory ? "승리" : "패배");
+            show = combat.IsBattleOver;
+            title = combat.state == BattleState.Victory ? "승리" : "패배";
+        }
+
+        if (resultPanel.activeSelf != show)
+        {
+            resultPanel.SetActive(show);
+        }
+        if (show)
+        {
+            SetText(resultText, title);
+            SetText(restartButtonLabel, buttonLabel);
+        }
+    }
+
+    /// <summary>
+    /// 보상 패널 (Phase 7-C): RunManager가 있고 보상 대기(BattleWon)일 때만 켠다.
+    /// 후보 수만큼 칸을 보여 주고 나머지 칸은 숨긴다. (0장이면 건너뛰기 버튼만 보인다)
+    /// </summary>
+    private void UpdateReward()
+    {
+        if (rewardPanel == null)
+        {
+            return;
+        }
+        bool show = runManager != null && runManager.runState == RunState.BattleWon;
+        if (rewardPanel.activeSelf != show)
+        {
+            rewardPanel.SetActive(show);
+        }
+        if (!show || rewardSlots == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < rewardSlots.Length; i++)
+        {
+            RewardCardSlotUI slot = rewardSlots[i];
+            if (slot == null)
+            {
+                continue;
+            }
+            if (i < runManager.currentRewardOffer.Count && runManager.currentRewardOffer[i] != null)
+            {
+                slot.Show(runManager.currentRewardOffer[i], i);
+            }
+            else
+            {
+                slot.Hide();
+            }
+        }
+    }
+
+    /// <summary>런 진행 "전투 1/3" (RunManager가 없으면 빈 글자). 계산하지 않고 RunManager 값을 읽기만 한다.</summary>
+    private void UpdateRunProgress()
+    {
+        if (runManager != null && runManager.currentBattle > 0)
+        {
+            SetText(runProgressText, "전투 " + runManager.currentBattle + "/" + runManager.totalBattles);
+        }
+        else
+        {
+            SetText(runProgressText, "");
         }
     }
 
@@ -218,6 +330,7 @@ public class BattleUI : MonoBehaviour
         }
         SetText(drawPileText, "뽑기 더미\n" + cards.drawPile.Count + "장");
         SetText(discardPileText, "버림 더미\n" + cards.discardPile.Count + "장");
+        SetText(deckCountText, "덱 " + cards.runDeck.Count + "장");   // 런 덱 전체 장수 (Phase 7-C)
     }
 
     // ---------------------------------------------------------------

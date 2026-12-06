@@ -148,7 +148,7 @@ public class RunManager : MonoBehaviour
     }
 
     // ---------------------------------------------------------------
-    // 카드 보상 (Phase 7-B) — 화면(보상 UI)은 Phase 7-C에서 이 함수들을 부르게 된다
+    // 카드 보상 (Phase 7-B) — 화면(보상 UI, Phase 7-C)의 보상 카드 칸·건너뛰기 버튼이 이 함수들을 부른다
     // ---------------------------------------------------------------
 
     /// <summary>
@@ -171,7 +171,13 @@ public class RunManager : MonoBehaviour
         CardData chosen = currentRewardOffer[index];
         combat.cardManager.AddCardToRunDeck(chosen);   // 미강화 새 카드 1장
         Debug.Log("[Run] 보상 선택: " + chosen.cardName);
-        return StartNextBattle();
+        bool started = StartNextBattle();
+        if (started)
+        {
+            // Phase 7-C: 다음 전투 시작(StartBattle)이 화면 로그를 비우므로, 획득 로그는 시작한 "뒤에" 남긴다
+            BattleLog.Add(chosen.cardName + " 획득 (덱 " + combat.cardManager.runDeck.Count + "장)");
+        }
+        return started;
     }
 
     /// <summary>
@@ -179,11 +185,18 @@ public class RunManager : MonoBehaviour
     /// </summary>
     public bool SkipReward()
     {
-        if (runState == RunState.BattleWon)
+        bool wasWaiting = runState == RunState.BattleWon;
+        if (wasWaiting)
         {
             Debug.Log("[Run] 보상 건너뛰기");
         }
-        return StartNextBattle();
+        bool started = StartNextBattle();
+        if (started && wasWaiting)
+        {
+            // Phase 7-C: 다음 전투가 시작된 뒤에 남겨야 화면 로그에 보인다
+            BattleLog.Add("보상을 건너뛰었다");
+        }
+        return started;
     }
 
     /// <summary>보상 풀에서 후보를 만든다. 풀이 없거나 비어 있으면 0장 (에러 없음).</summary>
