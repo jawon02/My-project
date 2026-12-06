@@ -18,4 +18,10 @@ MonoBehaviour:
   targetType: 3
   value: 2
   upgradedValue: 3
+  statusEffect: 0
+  duration: 0
+  mathCategory: 0
+  formulaText: 
+  upgradedFormulaText: 
+  rarity: 1
   description: "Cost 1, Type Special, \uC124\uBA85 \"\uCE74\uB4DC 2\uC7A5 \uB4DC\uB85C\uC6B0\""

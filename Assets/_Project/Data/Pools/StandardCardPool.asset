@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0ab0187df21a9f14dbae2b6fe458470f, type: 3}
+  m_Name: StandardCardPool
+  m_EditorClassIdentifier: Assembly-CSharp::CardPool
+  cards:
+  - {fileID: 11400000, guid: f91d6e6daa838384987e6b3ae13e4930, type: 2}
+  - {fileID: 11400000, guid: 4f7f496209de9f84e97b6d2a9c057adb, type: 2}
+  - {fileID: 11400000, guid: e31716decd6ec6049b682641a700e9f7, type: 2}
+  - {fileID: 11400000, guid: 9ffe3987d58c71846ab3f03f5441d088, type: 2}
+  - {fileID: 11400000, guid: 22cca80d414128d46b96a5d07dff56f8, type: 2}

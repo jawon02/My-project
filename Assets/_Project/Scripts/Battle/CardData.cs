@@ -35,6 +35,17 @@ public enum MathCategory
 }
 
 /// <summary>
+/// 카드 등급 (Phase 7-B). 카드 보상에서 등급별 확률로 후보를 뽑을 때 쓴다.
+/// Common = 기본값이라 기존 카드 에셋은 자동으로 일반이 된다. 새 등급은 반드시 맨 뒤에 추가한다. (에셋에 순서 번호로 저장됨)
+/// </summary>
+public enum CardRarity
+{
+    Common,      // 일반
+    Rare,        // 희귀
+    Legendary    // 전설
+}
+
+/// <summary>
 /// 카드 한 장의 "데이터"만 담는 ScriptableObject.
 /// 
 /// Project 창 우클릭 → Create → Game → Card 로 카드 에셋을 만들 수 있다.
@@ -78,6 +89,9 @@ public class CardData : ScriptableObject
 
     public string upgradedFormulaText = "";   // 강화했을 때 표시할 공식 문자열 (예: "+3", "×3")
                                               // 비어 있으면 강화해도 formulaText를 그대로 보여 준다.
+
+    [Header("보상 정보 (Phase 7-B)")]
+    public CardRarity rarity = CardRarity.Common;   // 카드 등급. 보상 후보를 뽑을 때 등급별 확률에 쓰인다.
 
     [TextArea]
     public string description = "";        // 설명 (지금은 메모 용도)

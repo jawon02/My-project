@@ -61,6 +61,23 @@ public class CardManager : MonoBehaviour
         Debug.Log("[CardManager] 런 시작 - 런 덱 " + runDeck.Count + "장을 만들었다.");
     }
 
+    /// <summary>
+    /// 런 덱에 카드 한 장을 추가한다 (Phase 7-B 카드 보상). 성공하면 true.
+    /// 새 CardInstance(미강화)를 만들어 넣으므로, 원본 CardData와 기존 카드들의 강화 상태는 바뀌지 않는다.
+    /// 전투 중 더미에는 넣지 않는다. 다음 전투의 StartBattle()에서 런 덱 전체와 함께 뽑기 더미에 들어간다.
+    /// </summary>
+    public bool AddCardToRunDeck(CardData data)
+    {
+        if (data == null)
+        {
+            return false;
+        }
+
+        runDeck.Add(new CardInstance(data));
+        Debug.Log("[CardManager] 런 덱에 카드 추가: " + data.cardName + " (런 덱 " + runDeck.Count + "장)");
+        return true;
+    }
+
     // ---------------------------------------------------------------
     // 카드 강화
     // ---------------------------------------------------------------
