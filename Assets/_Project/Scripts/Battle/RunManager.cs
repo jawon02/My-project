@@ -8,7 +8,8 @@ public enum RunState
     InBattle,     // 전투 중
     BattleWon,    // 전투에서 이겼고, 카드 보상 선택(또는 건너뛰기)과 다음 전투를 기다리는 중 (Phase 7-B)
     Cleared,      // 마지막 전투까지 이김 = 런 클리어
-    Failed        // 전투에서 짐 = 런 실패
+    Failed,       // 전투에서 짐 = 런 실패
+    Resting       // 휴식 중: 체력 회복 또는 카드 1장 강화 중 하나를 고르기를 기다림 (Phase 8). 고르면 다음 전투 시작
 }
 
 /// <summary>
@@ -16,6 +17,8 @@ public enum RunState
 /// 전투 계산은 하지 않는다. 기존 CombatManager의 StartRun()(새 런) / StartBattle()(새 전투)를 그대로 부른다.
 ///  - 전투 사이에 유지: 플레이어 체력, 런 덱(카드 강화 상태 포함)  ← StartBattle()이 건드리지 않음
 ///  - 전투 사이에 초기화: 방어도, 상태 효과, 에너지, 더미·손패, 적, 로그, 대상 선택 ← StartBattle()이 처리
+///
+/// 휴식 (Phase 8): restAfterBattle 번호의 전투 보상이 끝나면 Resting → RestHeal(회복) 또는 RestUpgrade(카드 1장 강화) 중 하나 → 다음 전투.
 ///
 /// 사용법: CombatManager와 같은 씬에 두고 Combat 칸을 연결한다.
 ///         이 컴포넌트가 있는 씬에서는 CombatManager의 Start On Play를 꺼야 한다. (런 시작은 RunManager가 한다)
@@ -37,6 +40,10 @@ public class RunManager : MonoBehaviour
     public int commonWeight = CardReward.DefaultCommonWeight;         // 일반 등급 가중치 (기본 70)
     public int rareWeight = CardReward.DefaultRareWeight;             // 희귀 등급 가중치 (기본 25)
     public int legendaryWeight = CardReward.DefaultLegendaryWeight;   // 전설 등급 가중치 (기본 5)
+
+    [Header("휴식 (Phase 8)")]
+    public int restAfterBattle = 0;    // 0 = 휴식 없음. 이 번호의 전투 보상이 끝난 뒤에 휴식 (마지막 전투 뒤에는 휴식 없음)
+    public int restHealPercent = 30;   // 휴식 회복량 = 최대 체력의 몇 % (정수. 소수 계산 오차를 피하려고 float를 쓰지 않는다)
 
     [Header("현재 상태 (확인용)")]
     public RunState runState = RunState.NotStarted;
@@ -129,6 +136,9 @@ public class RunManager : MonoBehaviour
     /// 다음 전투를 시작한다. 전투에서 이긴 상태(BattleWon)일 때만 동작하고, 그 외에는 무시한다(false).
     /// 플레이어 체력과 런 덱은 그대로 두고, 전투 상태만 새로 시작한다.
     /// 보상을 고르지 않고 부르면 "건너뛰기"와 같다. (SkipReward가 이 함수를 그대로 부른다)
+    /// (Phase 8) 휴식 조건이면 전투를 시작하지 않고 Resting으로 바꾸고 true 반환(보상 단계가 끝났다는 뜻).
+    ///  다음 전투는 휴식에서 RestHeal / RestUpgrade 중 하나를 고를 때 시작된다.
+    ///  Resting 상태에서 이 함수를 부르면 BattleWon이 아니므로 무시(false) → 휴식을 건너뛸 수 없다.
     /// </summary>
     public bool StartNextBattle()
     {
@@ -138,12 +148,141 @@ public class RunManager : MonoBehaviour
             return false;
         }
 
+        if (ShouldRestNow())
+        {
+            currentRewardOffer.Clear();   // 보상 단계는 끝났으니 후보는 버린다
+            runState = RunState.Resting;
+            Debug.Log("[Run] 전투 " + currentBattle + " 보상 끝 - 휴식");
+            return true;
+        }
+
+        BeginNextBattle();
+        return true;
+    }
+
+    /// <summary>
+    /// 다음 전투를 실제로 시작하는 공통 부분. (보상 뒤 StartNextBattle, 휴식 뒤 RestHeal·RestUpgrade가 부른다)
+    /// 상태 검사는 부르는 쪽이 이미 했다고 보고 여기서는 하지 않는다.
+    /// </summary>
+    private void BeginNextBattle()
+    {
         currentBattle++;
         currentRewardOffer.Clear();   // 지난 전투의 보상 후보는 버린다
         combat.StartBattle();
         runState = RunState.InBattle;
         IgnoreActionInputThisFrame();
         Debug.Log("[Run] 전투 " + currentBattle + "/" + totalBattles + " 시작");
+    }
+
+    /// <summary>
+    /// 지금 끝난 전투의 보상 뒤에 휴식할 차례인지. (Phase 8)
+    /// restAfterBattle이 0이면 휴식 없음, 마지막 전투 뒤에는 휴식 없음(어차피 런 클리어).
+    /// 새 런은 currentBattle을 1로 되돌리므로 휴식 진행도도 따로 초기화할 필요가 없다.
+    /// </summary>
+    private bool ShouldRestNow()
+    {
+        return restAfterBattle > 0 && currentBattle == restAfterBattle && currentBattle < totalBattles;
+    }
+
+    // ---------------------------------------------------------------
+    // 휴식 (Phase 8) — 휴식 화면(Phase 8-B)의 버튼·카드 칸이 이 함수들을 부른다
+    // 회복 또는 강화 중 "하나만" 고를 수 있다. 고르면 바로 다음 전투가 시작된다.
+    // ---------------------------------------------------------------
+
+    /// <summary>
+    /// 휴식에서 회복할 체력. = Min(최대 체력 × 퍼센트 / 100 (정수 나눗셈, 버림), 잃은 체력). 0 미만이면 0.
+    /// 휴식 중이 아니어도 계산만 해서 돌려준다. (화면 표시용)
+    /// </summary>
+    public int GetRestHealAmount()
+    {
+        if (combat == null || combat.player == null)
+        {
+            return 0;
+        }
+        Combatant player = combat.player.combatant;
+        int heal = player.maxHp * restHealPercent / 100;   // 70 × 30 / 100 = 21
+        int missing = player.maxHp - player.currentHp;     // 최대 체력을 넘지 않게 잃은 만큼까지만
+        return Mathf.Max(0, Mathf.Min(heal, missing));
+    }
+
+    /// <summary>휴식에서 강화할 수 있는 런 덱 카드 목록. 휴식 중이 아니면 빈 목록.</summary>
+    public List<CardInstance> GetRestUpgradeCandidates()
+    {
+        if (runState != RunState.Resting || combat == null || combat.cardManager == null)
+        {
+            return new List<CardInstance>();
+        }
+        return combat.cardManager.GetUpgradableCards();
+    }
+
+    /// <summary>휴식 중이고 강화할 카드가 1장 이상 있으면 true. (없으면 회복만 고를 수 있다)</summary>
+    public bool CanRestUpgrade()
+    {
+        return runState == RunState.Resting && GetRestUpgradeCandidates().Count > 0;
+    }
+
+    /// <summary>
+    /// 휴식: 체력 회복을 고른다 → 회복 → 다음 전투 시작. 휴식 중이 아니면 무시(false).
+    /// 체력이 가득 차 있어도 고를 수 있다 (회복량 0).
+    /// </summary>
+    public bool RestHeal()
+    {
+        if (runState != RunState.Resting || combat == null || combat.player == null)
+        {
+            Debug.Log("[Run] 휴식 중이 아니라서 회복할 수 없다. (" + runState + ")");
+            return false;
+        }
+
+        int amount = GetRestHealAmount();
+        Combatant player = combat.player.combatant;
+        player.Heal(amount);   // 0이면 아무 일도 없다
+        Debug.Log("[Run] 휴식 - 체력 " + amount + " 회복 (" + player.currentHp + "/" + player.maxHp + ")");
+
+        BeginNextBattle();
+        // 다음 전투 시작(StartBattle)이 화면 로그를 비우므로, 휴식 로그는 시작한 "뒤에" 남긴다
+        if (amount > 0)
+        {
+            BattleLog.Add("휴식: 체력 " + amount + " 회복 (" + player.currentHp + "/" + player.maxHp + ")");
+        }
+        else
+        {
+            BattleLog.Add("휴식: 체력이 가득 참 (" + player.currentHp + "/" + player.maxHp + ")");
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 휴식: 런 덱 카드 1장 강화를 고른다 → 강화 → 다음 전투 시작. 성공하면 true.
+    /// 휴식 중이 아니거나, 카드가 없거나(null), 런 덱에 없는 카드거나, 강화할 수 없는 카드면 false.
+    /// 실패하면 상태는 Resting 그대로라서 다시 고를 수 있다.
+    /// </summary>
+    public bool RestUpgrade(CardInstance card)
+    {
+        if (runState != RunState.Resting || combat == null || combat.cardManager == null)
+        {
+            Debug.Log("[Run] 휴식 중이 아니라서 강화할 수 없다. (" + runState + ")");
+            return false;
+        }
+        if (card == null || !combat.cardManager.runDeck.Contains(card))
+        {
+            Debug.Log("[Run] 휴식 강화: 런 덱에 없는 카드다.");
+            return false;
+        }
+        if (!card.CanUpgrade)
+        {
+            Debug.Log("[Run] 휴식 강화: '" + card.Name + "'은(는) 강화할 수 없다.");
+            return false;
+        }
+
+        int before = card.Value;   // 로그용: 강화 전 수치
+        if (!combat.cardManager.UpgradeCard(card))   // 실제 강화는 기존 함수가 한다 (이 카드 한 장만)
+        {
+            return false;
+        }
+
+        BeginNextBattle();
+        // 이름은 "+" 없는 원래 이름으로 남긴다
+        BattleLog.Add("휴식: " + card.data.cardName + " 강화 (" + before + " → " + card.Value + ")");
         return true;
     }
 
