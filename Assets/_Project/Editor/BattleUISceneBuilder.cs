@@ -52,6 +52,7 @@ public static class BattleUISceneBuilder
     private const string MainRunScenePath = "Assets/Scenes/MainRun.unity";                // Phase 7-C 정식 런 씬
     private const string StandardPoolPath = "Assets/_Project/Data/Pools/StandardCardPool.asset";   // 정식 보상 카드 풀
     private const int RewardSlotCount = 3;                                                // 보상 카드 칸 수
+    private const int RestSlotCount = 15;                                                 // 휴식 강화 후보 카드 칸 수 (Phase 8-B, 5열 × 3줄)
     private const string MainRunTestScenePath = "Assets/Scenes/MainRun_Test.unity";       // Phase 7-C 런 수동 테스트 씬 (빌드 제외)
     private const int TestRunSlimeHp = 15;                                                // 테스트 슬라임 체력 (처음 만들 때만 사용)
 
@@ -677,6 +678,7 @@ public static class BattleUISceneBuilder
         run.startOnPlay = true;
         run.rewardPool = rewardPool;
         run.rewardSeed = 0;          // 0 = 매번 무작위
+        run.restAfterBattle = 2;     // Phase 8-B: 전투 2 보상 뒤에 휴식 (MainRun·MainRun_Test 둘 다 여기를 지난다)
         combat.startOnPlay = false;
 
         if (ui != null)
@@ -689,6 +691,16 @@ public static class BattleUISceneBuilder
                     if (slot != null)
                     {
                         slot.runManager = run;   // 클릭 → run.ChooseReward(칸 번호)
+                    }
+                }
+            }
+            if (ui.restSlots != null)
+            {
+                foreach (RestCardSlotUI slot in ui.restSlots)
+                {
+                    if (slot != null)
+                    {
+                        slot.runManager = run;   // 클릭 → run.RestUpgrade(그 카드)
                     }
                 }
             }
@@ -821,6 +833,56 @@ public static class BattleUISceneBuilder
         ui.rewardPanel = rewardPanel.gameObject;
         rewardPanel.gameObject.SetActive(false);
 
+        // --- 가운데: 휴식 패널 (Phase 8-B) ---
+        // 보상 패널과 같은 반투명 전체 판이라서, 켜져 있는 동안 뒤의 손패·적·턴 종료 버튼은 눌리지 않는다.
+        // 모든 씬에 만들어지지만 BattleUI에 RunManager가 연결되고 휴식 중(Resting)일 때만 켜진다. 처음에는 꺼 둔다.
+        RectTransform restPanel = CreatePanel(rootT, "RestPanel", Vector2.zero, Vector2.one, new Color(0f, 0f, 0f, 0.7f));
+        RectTransform restBox = CreatePanel(restPanel, "RestBox", new Vector2(0.08f, 0.06f), new Vector2(0.92f, 0.94f), new Color(0.12f, 0.14f, 0.20f, 0.98f));
+        AddVerticalLayout(restBox.gameObject, 30, 20);
+        restBox.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
+
+        // 첫 화면: 제목 / 현재 체력 / 체력 회복 버튼 / 카드 강화 버튼
+        RectTransform restChoice = CreateEmpty(restBox, "RestChoiceView", Vector2.zero, Vector2.one);
+        restChoice.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;
+        AddVerticalLayout(restChoice.gameObject, 30, 30);
+        VerticalLayoutGroup restChoiceLayout = restChoice.GetComponent<VerticalLayoutGroup>();
+        restChoiceLayout.childAlignment = TextAnchor.MiddleCenter;
+        restChoiceLayout.padding = new RectOffset(350, 350, 40, 40);   // 버튼이 화면 끝까지 늘어나지 않게 좌우 여백
+        CreateText(restChoice, "RestTitle", "휴식 · 하나를 고르세요", 44, TextAlignmentOptions.Center, boldFont);
+        ui.restHpText = CreateText(restChoice, "RestHpText", "체력 0/0", 32, TextAlignmentOptions.Center, regularFont);
+        ui.restHealButton = CreateButton(restChoice, "RestHealButton", "체력 회복 +0", 34);   // 클릭 연결은 BattleUI.Start()가 한다
+        ui.restHealButtonLabel = ui.restHealButton.GetComponentInChildren<TMP_Text>();
+        ui.restUpgradeButton = CreateButton(restChoice, "RestUpgradeButton", "카드 강화", 34);
+        ui.restChoiceView = restChoice.gameObject;
+
+        // 강화 화면: 제목 / 카드 칸(5열 격자) / 뒤로 버튼. 처음에는 꺼 둔다
+        RectTransform restUpgrade = CreateEmpty(restBox, "RestUpgradeView", Vector2.zero, Vector2.one);
+        restUpgrade.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;
+        AddVerticalLayout(restUpgrade.gameObject, 0, 20);
+        restUpgrade.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
+        CreateText(restUpgrade, "RestUpgradeTitle", "카드 강화 · 1장을 고르세요", 44, TextAlignmentOptions.Center, boldFont);
+
+        RectTransform restArea = CreateEmpty(restUpgrade, "RestCardArea", Vector2.zero, Vector2.one);
+        restArea.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;   // 남는 높이를 카드 격자가 차지
+        GridLayoutGroup restGrid = restArea.gameObject.AddComponent<GridLayoutGroup>();
+        restGrid.cellSize = new Vector2(280, 200);
+        restGrid.spacing = new Vector2(16, 16);
+        restGrid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+        restGrid.constraintCount = 5;
+        restGrid.childAlignment = TextAnchor.MiddleCenter;
+
+        ui.restSlots = new RestCardSlotUI[RestSlotCount];
+        for (int i = 0; i < RestSlotCount; i++)
+        {
+            ui.restSlots[i] = CreateRestSlot(restArea, i);   // runManager 연결은 AddRunManager가 한다 (MainRun만)
+        }
+        ui.restBackButton = CreateButton(restUpgrade, "RestBackButton", "뒤로", 32);
+        ui.restUpgradeView = restUpgrade.gameObject;
+        restUpgrade.gameObject.SetActive(false);
+
+        ui.restPanel = restPanel.gameObject;
+        restPanel.gameObject.SetActive(false);
+
         // --- 가운데: 승리·패배 패널 (Phase 5-C) ---
         // 맨 마지막에 만들어 가장 위에 그려진다. 화면 전체를 덮는 반투명 판(Image)이 클릭을 받아서
         // 패널이 켜져 있는 동안 뒤의 카드·적·턴 종료 버튼은 눌리지 않는다. 처음에는 꺼 둔다.
@@ -904,6 +966,21 @@ public static class BattleUISceneBuilder
         slot.costText.color = new Color(0.6f, 0.85f, 1f, 1f);
         slot.typeText = CreateText(cardRect, "TypeText", "종류 · 대상", 22, TextAlignmentOptions.Center, regularFont);
         slot.descriptionText = CreateText(cardRect, "DescriptionText", "효과 설명", 24, TextAlignmentOptions.Center, regularFont);
+        return slot;
+    }
+
+    /// <summary>휴식 강화 후보 카드 칸 1개 (Phase 8-B): 이름 "타격 → 타격+" / 수치 "6 → 9" / 강화 후 설명. 칸 크기는 격자가 정한다</summary>
+    private static RestCardSlotUI CreateRestSlot(Transform parent, int index)
+    {
+        RectTransform cardRect = CreatePanel(parent, "RestSlot_" + (index + 1), Vector2.zero, Vector2.one, new Color(0.16f, 0.22f, 0.32f, 0.98f));
+        AddVerticalLayout(cardRect.gameObject, 10, 4);
+
+        RestCardSlotUI slot = cardRect.gameObject.AddComponent<RestCardSlotUI>();
+        slot.background = cardRect.GetComponent<Image>();
+        slot.nameText = CreateText(cardRect, "NameText", "카드 → 카드+", 24, TextAlignmentOptions.Center, boldFont);
+        slot.changeText = CreateText(cardRect, "ChangeText", "0 → 0", 30, TextAlignmentOptions.Center, boldFont);
+        slot.changeText.color = new Color(1f, 0.85f, 0.35f, 1f);
+        slot.descriptionText = CreateText(cardRect, "DescriptionText", "강화 후 설명", 20, TextAlignmentOptions.Center, regularFont);
         return slot;
     }
 

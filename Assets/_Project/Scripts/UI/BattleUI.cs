@@ -62,6 +62,21 @@ public class BattleUI : MonoBehaviour
     public RewardCardSlotUI[] rewardSlots;   // 보상 카드 칸 (최대 3개)
     public Button skipRewardButton;       // 클릭 → RunManager.SkipReward() (마우스만)
 
+    [Header("휴식 (Phase 8-B) — RunManager가 있고 휴식 중(Resting)일 때만 켜진다")]
+    public GameObject restPanel;          // 휴식 화면 (화면 전체 반투명 판. 켜져 있으면 뒤의 손패·적 클릭을 막는다)
+    public GameObject restChoiceView;     // 첫 화면: 체력 회복 / 카드 강화
+    public GameObject restUpgradeView;    // 강화 화면: 강화 가능한 카드 목록 + 뒤로
+    public Button restHealButton;         // 클릭 → RunManager.RestHeal() (마우스만)
+    public TMP_Text restHealButtonLabel;  // "체력 회복 +21"
+    public Button restUpgradeButton;      // 클릭 → 강화 화면으로 (강화할 카드가 없으면 비활성)
+    public Button restBackButton;         // 클릭 → 첫 화면으로
+    public TMP_Text restHpText;           // "체력 49/70"
+    public RestCardSlotUI[] restSlots;    // 강화 후보 카드 칸
+
+    // 휴식 화면 중 어느 화면을 보고 있는지 (UI만 기억한다. 로직은 모른다)
+    private bool restShowingUpgrade = false;
+    private bool restSlotWarningLogged = false;   // "칸이 모자라다" 경고를 한 번만 남기기 위해
+
     // ---------------------------------------------------------------
     // 버튼 연결 (턴 종료: Phase 5-B / 다시 시작: Phase 5-C / 건너뛰기: Phase 7-C)
     // ---------------------------------------------------------------
@@ -80,6 +95,43 @@ public class BattleUI : MonoBehaviour
         {
             skipRewardButton.onClick.AddListener(OnSkipRewardClicked);
         }
+        // 휴식 버튼 (Phase 8-B). 중복 클릭은 RunManager의 상태 검사가 막는다
+        if (restHealButton != null)
+        {
+            restHealButton.onClick.AddListener(OnRestHealClicked);
+        }
+        if (restUpgradeButton != null)
+        {
+            restUpgradeButton.onClick.AddListener(OnRestUpgradeClicked);
+        }
+        if (restBackButton != null)
+        {
+            restBackButton.onClick.AddListener(OnRestBackClicked);
+        }
+    }
+
+    /// <summary>휴식: 체력 회복 버튼 → 회복 후 다음 전투 (휴식 중이 아니면 로직이 무시한다)</summary>
+    private void OnRestHealClicked()
+    {
+        if (runManager != null)
+        {
+            runManager.RestHeal();
+        }
+    }
+
+    /// <summary>휴식: 카드 강화 버튼 → 강화 화면으로 바꾼다 (화면 전환만. 아직 아무것도 강화하지 않는다)</summary>
+    private void OnRestUpgradeClicked()
+    {
+        if (runManager != null && runManager.CanRestUpgrade())
+        {
+            restShowingUpgrade = true;
+        }
+    }
+
+    /// <summary>휴식: 뒤로 버튼 → 첫 화면으로</summary>
+    private void OnRestBackClicked()
+    {
+        restShowingUpgrade = false;
     }
 
     /// <summary>
@@ -137,6 +189,7 @@ public class BattleUI : MonoBehaviour
         UpdatePiles(cards);
         UpdateRunProgress();
         UpdateReward();
+        UpdateRest();
         UpdateResult();
     }
 
@@ -224,10 +277,94 @@ public class BattleUI : MonoBehaviour
         }
     }
 
-    /// <summary>런 진행 "전투 1/3" (RunManager가 없으면 빈 글자). 계산하지 않고 RunManager 값을 읽기만 한다.</summary>
+    /// <summary>
+    /// 휴식 패널 (Phase 8-B): RunManager가 있고 휴식 중(Resting)일 때만 켠다. RunManager가 없는 씬은 항상 숨김.
+    /// - 첫 화면: "체력 회복 +N"(가득 차 있으면 +0, 그래도 누를 수 있다), "카드 강화"(후보가 없으면 비활성), 현재 체력
+    /// - 강화 화면: 강화 가능한 카드 수만큼 칸을 보여 주고 나머지 칸은 숨긴다. [뒤로] → 첫 화면
+    /// 회복량·후보 목록은 RunManager가 계산한 값을 읽기만 한다.
+    /// </summary>
+    private void UpdateRest()
+    {
+        if (restPanel == null)
+        {
+            return;
+        }
+        bool show = runManager != null && runManager.runState == RunState.Resting;
+        if (restPanel.activeSelf != show)
+        {
+            restPanel.SetActive(show);
+        }
+        if (!show)
+        {
+            restShowingUpgrade = false;   // 다음 휴식은 항상 첫 화면부터
+            return;
+        }
+
+        // 강화할 카드가 없어졌는데 강화 화면에 있으면 첫 화면으로 돌린다 (안전장치)
+        bool canUpgrade = runManager.CanRestUpgrade();
+        if (!canUpgrade)
+        {
+            restShowingUpgrade = false;
+        }
+        if (restChoiceView != null && restChoiceView.activeSelf == restShowingUpgrade)
+        {
+            restChoiceView.SetActive(!restShowingUpgrade);
+        }
+        if (restUpgradeView != null && restUpgradeView.activeSelf != restShowingUpgrade)
+        {
+            restUpgradeView.SetActive(restShowingUpgrade);
+        }
+
+        if (!restShowingUpgrade)
+        {
+            // 첫 화면
+            SetText(restHealButtonLabel, "체력 회복 +" + runManager.GetRestHealAmount());
+            if (restUpgradeButton != null && restUpgradeButton.interactable != canUpgrade)
+            {
+                restUpgradeButton.interactable = canUpgrade;
+            }
+            Combatant c = combat.player.combatant;
+            SetText(restHpText, "체력 " + c.currentHp + "/" + c.maxHp);
+            return;
+        }
+
+        // 강화 화면
+        if (restSlots == null)
+        {
+            return;
+        }
+        List<CardInstance> candidates = runManager.GetRestUpgradeCandidates();
+        if (candidates.Count > restSlots.Length && !restSlotWarningLogged)
+        {
+            Debug.LogWarning("[BattleUI] 강화 후보 " + candidates.Count + "장이 휴식 카드 칸 " + restSlots.Length + "개보다 많다. 앞의 " + restSlots.Length + "장만 표시한다.");
+            restSlotWarningLogged = true;
+        }
+        for (int i = 0; i < restSlots.Length; i++)
+        {
+            RestCardSlotUI slot = restSlots[i];
+            if (slot == null)
+            {
+                continue;
+            }
+            if (i < candidates.Count && candidates[i] != null)
+            {
+                slot.Show(candidates[i]);
+            }
+            else
+            {
+                slot.Hide();
+            }
+        }
+    }
+
+    /// <summary>런 진행 "전투 1/3" / 휴식 중 "휴식 (전투 2/3 후)" (RunManager가 없으면 빈 글자). 계산하지 않고 RunManager 값을 읽기만 한다.</summary>
     private void UpdateRunProgress()
     {
-        if (runManager != null && runManager.currentBattle > 0)
+        if (runManager != null && runManager.runState == RunState.Resting)
+        {
+            SetText(runProgressText, "휴식 (전투 " + runManager.currentBattle + "/" + runManager.totalBattles + " 후)");
+        }
+        else if (runManager != null && runManager.currentBattle > 0)
         {
             SetText(runProgressText, "전투 " + runManager.currentBattle + "/" + runManager.totalBattles);
         }
