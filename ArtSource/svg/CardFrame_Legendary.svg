@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="768" viewBox="0 0 380 570">
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5e400a"/><stop offset=".25" stop-color="#fff0a8"/><stop offset=".55" stop-color="#8a6414"/><stop offset=".8" stop-color="#E0B040"/><stop offset="1" stop-color="#5e400a"/></linearGradient>
+    <radialGradient id="gem" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#fff0a8"/><stop offset="1" stop-color="#8a6414"/></radialGradient>
+    <radialGradient id="orb" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#d9fbff"/><stop offset=".4" stop-color="#5EC8D8"/><stop offset="1" stop-color="#174a54"/></radialGradient>
+    <filter id="blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="4"/></filter>
+  </defs>
+  <rect x="5" y="5" width="370" height="560" rx="20" fill="none" stroke="#E0B040" stroke-width="6" opacity=".6" filter="url(#blur)"/>
+  <path d="M3 23 Q3 3 23 3 L357 3 Q377 3 377 23 L377 547 Q377 567 357 567 L23 567 Q3 567 3 547 Z
+           M34 92 L346 92 Q354 92 354 100 L354 304 Q354 312 346 312 L34 312 Q26 312 26 304 L26 100 Q26 92 34 92 Z" fill="url(#metal)" fill-rule="evenodd"/>
+  <path d="M13 27 Q13 13 27 13 L353 13 Q367 13 367 27 L367 543 Q367 557 353 557 L27 557 Q13 557 13 543 Z
+                M34 92 L346 92 Q354 92 354 100 L354 304 Q354 312 346 312 L34 312 Q26 312 26 304 L26 100 Q26 92 34 92 Z" fill="#1A1426" stroke="#0E0B16" stroke-width="2" fill-rule="evenodd"/>
+  <rect x="26" y="92" width="328" height="220" rx="8" fill="none" stroke="#E0B040" stroke-width="3"/>
+  <rect x="22" y="88" width="336" height="228" rx="11" fill="none" stroke="#0E0B16" stroke-width="2" opacity=".8"/>
+  <line x1="26" y1="358" x2="354" y2="358" stroke="#3A2E4F" stroke-width="2"/>
+  <rect x="20" y="20" width="340" height="530" rx="10" fill="none" stroke="#E0B040" stroke-width="1" opacity=".35"/>
+  <path d="M20 20 l18 0 l-18 18 Z" fill="#fff0a8" opacity=".85"/><path d="M360 20 l-18 0 l18 18 Z" fill="#fff0a8" opacity=".85"/><path d="M20 550 l18 0 l-18 -18 Z" fill="#fff0a8" opacity=".85"/><path d="M360 550 l-18 0 l18 -18 Z" fill="#fff0a8" opacity=".85"/>
+  <circle cx="52" cy="52" r="38" fill="url(#metal)" stroke="#0E0B16" stroke-width="2"/>
+  <circle cx="52" cy="52" r="31" fill="url(#orb)" stroke="#0E0B16" stroke-width="2"/>
+  <polygon points="190.0,533.0 194.5,544.2 206.5,542.5 199.0,552.0 206.5,561.5 194.5,559.8 190.0,571.0 185.5,559.8 173.5,561.5 181.0,552.0 173.5,542.5 185.5,544.2" fill="url(#gem)" stroke="#0E0B16" stroke-width="2.5"/></svg>

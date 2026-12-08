@@ -15,6 +15,7 @@
 - 폰트: `Assets/_Project/Fonts/` (Noto Sans KR + OFL.txt, TMP Font Asset은 Dynamic) / 테스트 전용 데이터: `Assets/_Project/Data/Test/` (Phase 5-C~)
 - 카드 데이터: `Assets/_Project/Data/Cards/` / 적 데이터: `Assets/_Project/Data/Enemies/`
 - 씬: `Assets/Scenes/SampleScene.unity`
+- 아트: `Assets/_Project/Art/` / Docs 13·14는 Claude(채팅)가 작성하는 디자인 문서, `ArtSource/`는 Unity 밖 원본 폴더
 
 ## 코드 작성 원칙
 - 복잡한 디자인 패턴 금지. 유니티 컴포넌트에 바로 붙일 수 있는 단순한 C# 스크립트
