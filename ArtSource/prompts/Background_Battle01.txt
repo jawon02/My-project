@@ -1,0 +1,25 @@
+# Background_Battle01 — 프롬프트 기록
+
+> **재구성 기록 (실제 원문 아님).** ChatGPT가 생성에 사용한 정확한 프롬프트 원문은 보관되지 않았다.
+> 아래는 Claude가 ChatGPT에 보낸 제작 요청서(2026-12-08, Phase 9-B 나머지 요청 2절)의 해당 부분이다.
+> 실제 원문을 확인하면 이 파일 아래에 "실제 원문" 절을 추가한다.
+
+## 재구성: Claude 제작 요청서 내용
+공통 스타일: "금지된 수학 마법서" 다크 판타지 + 수학 마법, 어두운 석조 서고·폐허 천문대. 어둠은 배경, 빛은 수학.
+마법진은 기하학, 룬은 실제 수학 기호. 색: 바탕 #0E0B16·#1A1426, 빛 #D4A84B·#5EC8D8. 이미지 안 글자·서명·워터마크 금지.
+반사실적 디지털 페인팅, 부드러운 빛 번짐, 낮은 채도.
+
+파일 1920×1080 PNG. 폐허가 된 석조 천문대 겸 서고, 무너진 기둥·책장·높은 창 너머 어두운 별하늘. 벽·바닥에 분필처럼 희미한 수식 낙서, 바닥에 흐린 큰 기하 마법진. 매우 어둡고 채도 낮게, 화면 중앙은 특히 어둡게.
+
+## 2차 Gemini 이미지 편집 프롬프트 (2026-12-08, 사용자 실행) — 상태: 전달 문장, 실제 전송 원문 여부 확인 전
+> Claude가 작성해 사용자에게 전달한 문장이다. 사용자가 그대로 보냈는지, 추가로 보낸 말이 있는지 확인되면
+> 제목을 "실제 원문"으로 바꾸고 추가 문장을 덧붙인다. 확인 전에는 실제 원문으로 간주하지 않는다.
+입력 이미지: Background_Battle01_edgefix_v1.png
+
+Edit this image. Keep the same location, art style, and indigo/purple color palette.
+1. Remove the large bright arched window in the upper center. Replace it with dark stone wall and shadowed bookshelves.
+2. Darken the central 60-70% of the image (where characters and cards will be placed). No bright light sources in the center.
+3. Keep only weak, dim lighting on the left and right edges (windows and observatory structures at the edges are fine).
+4. Make the magic circle on the floor very faint.
+5. No text, no letters, no borders or bright lines at the image edges.
+Output: 1920x1080, same composition otherwise.
