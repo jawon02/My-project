@@ -22,10 +22,11 @@ public class EnemySlotUI : MonoBehaviour, IPointerClickHandler
     public TMP_Text effectsText;    // 상태 효과 목록
     public TMP_Text intentText;     // "다음 행동: 공격 7"
 
-    [Header("색 (인스펙터에서 바꿀 수 있다)")]
-    public Color normalColor = new Color(0.22f, 0.20f, 0.24f, 0.95f);
-    public Color selectedColor = new Color(0.55f, 0.38f, 0.12f, 0.95f);   // 지금 선택된 대상
-    public Color emptyColor = new Color(0.10f, 0.10f, 0.10f, 0.35f);      // 비어 있는 칸 (죽은 적)
+    [Header("테마 (Phase 10-B) — 색은 테마에서 읽는다. 비어 있으면 기본값 테마")]
+    public UITheme theme;
+    [Range(0f, 1f)] public float backgroundAlpha = 0.95f;   // 보통 칸 = 테마 panel 색 + 이 투명도
+    [Range(0f, 1f)] public float selectedAlpha = 0.45f;     // 지금 선택된 대상 = 테마 arcaneGold 색 + 이 투명도
+    [Range(0f, 1f)] public float emptyAlpha = 0.35f;        // 비어 있는 칸(죽은 적) = 테마 background 색 + 이 투명도
 
     /// <summary>살아 있는 적을 보여 준다. number = 화면에 보일 고정 번호(1부터), selected = 지금 대상인지</summary>
     public void Show(EnemyController enemy, int number, bool selected)
@@ -36,7 +37,9 @@ public class EnemySlotUI : MonoBehaviour, IPointerClickHandler
         }
         if (background != null)
         {
-            background.color = selected ? selectedColor : normalColor;
+            UITheme t = UITheme.Resolve(theme);
+            background.color = selected ? UITheme.WithAlpha(t.arcaneGold, selectedAlpha)
+                                        : UITheme.WithAlpha(t.panel, backgroundAlpha);
         }
 
         Combatant c = enemy.combatant;
@@ -58,7 +61,7 @@ public class EnemySlotUI : MonoBehaviour, IPointerClickHandler
         }
         if (background != null)
         {
-            background.color = emptyColor;
+            background.color = UITheme.WithAlpha(UITheme.Resolve(theme).background, emptyAlpha);
         }
     }
 

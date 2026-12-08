@@ -1,0 +1,55 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9aa4f19e79e10e5448aff51160702774, type: 3}
+  m_Name: UITheme
+  m_EditorClassIdentifier: Assembly-CSharp::UITheme
+  background: {r: 0.05490196, g: 0.043137256, b: 0.08627451, a: 1}
+  surface: {r: 0.101960786, g: 0.078431375, b: 0.14901961, a: 1}
+  panel: {r: 0.14117648, g: 0.105882354, b: 0.2, a: 1}
+  border: {r: 0.22745098, g: 0.18039216, b: 0.30980393, a: 1}
+  text: {r: 0.9098039, g: 0.88235295, b: 0.827451, a: 1}
+  textSecondary: {r: 0.65882355, g: 0.62352943, b: 0.5686275, a: 1}
+  textDim: {r: 0.41960785, g: 0.39215687, b: 0.4627451, a: 1}
+  arcaneGold: {r: 0.83137256, g: 0.65882355, b: 0.29411766, a: 1}
+  arcaneCyan: {r: 0.36862746, g: 0.78431374, b: 0.84705883, a: 1}
+  hp: {r: 0.69803923, g: 0.22745098, b: 0.28235295, a: 1}
+  defense: {r: 0.42352942, g: 0.5568628, b: 0.7490196, a: 1}
+  recovery: {r: 0.35686275, g: 0.6666667, b: 0.47843137, a: 1}
+  typeAttack: {r: 0.65882355, g: 0.19607843, b: 0.25882354, a: 1}
+  typeDefend: {r: 0.24313726, g: 0.43137255, b: 0.61960787, a: 1}
+  typeBuff: {r: 0.48235294, g: 0.30980393, b: 0.70980394, a: 1}
+  typeSpecial: {r: 0.18431373, g: 0.56078434, b: 0.47843137, a: 1}
+  bannerAttack: {r: 0.65882355, g: 0.19607843, b: 0.25882354, a: 1}
+  bannerDefend: {r: 0.20784314, g: 0.37254903, b: 0.54901963, a: 1}
+  bannerBuff: {r: 0.43137255, g: 0.27058825, b: 0.6431373, a: 1}
+  bannerSpecial: {r: 0.13725491, g: 0.43529412, b: 0.38431373, a: 1}
+  rarityCommon: {r: 0.6039216, g: 0.6039216, b: 0.6509804, a: 1}
+  rarityRare: {r: 0.30980393, g: 0.56078434, b: 0.8784314, a: 1}
+  rarityLegendary: {r: 0.8784314, g: 0.6901961, b: 0.2509804, a: 1}
+  bodyFont: {fileID: 11400000, guid: 4b1ce330264a47845bc69e6630af24f6, type: 2}
+  boldFont: {fileID: 11400000, guid: 5b5175f536ae7e54f90ae913e74cb644, type: 2}
+  titleFont: {fileID: 11400000, guid: 29aa3fc87368ea047bec2d860a994ecb, type: 2}
+  frameCommon: {fileID: 21300000, guid: 15cfb95713a022d4eae2efb4e5a39e2e, type: 3}
+  frameRare: {fileID: 21300000, guid: 6daa3c769b3351f418ac219424e91c03, type: 3}
+  frameLegendary: {fileID: 21300000, guid: 02d49b2a7199e274fb75446e43547b66, type: 3}
+  nameBanner: {fileID: 21300000, guid: 7f42b3ddbe8036f43a229ca057e6afaa, type: 3}
+  typeIconAttack: {fileID: 21300000, guid: fd4e8c18b97907247ab84887378f374c, type: 3}
+  typeIconDefend: {fileID: 21300000, guid: 0288b191796431d49a7488b36e1fd2e5, type: 3}
+  typeIconBuff: {fileID: 21300000, guid: 3abd0afe4d14bc540955de73afa2d5d1, type: 3}
+  typeIconSpecial: {fileID: 21300000, guid: 5523ed0309bf75d4ba4b28e0d9a65774, type: 3}
+  intentAttack: {fileID: 21300000, guid: f27adc3a90f86da4f872c25434d5ed72, type: 3}
+  intentDefend: {fileID: 21300000, guid: c9dbfd612ab44184babbbcbe8fbef72f, type: 3}
+  intentSelfBuff: {fileID: 21300000, guid: 015b297cdf737ba47b4b3bb14f06bee1, type: 3}
+  intentAllyBuff: {fileID: 21300000, guid: 55ef5a392e6ccd14b8ad9f05b6f2dcb8, type: 3}
+  intentAllyHeal: {fileID: 21300000, guid: ad110855b8d8193429e29f9bc5ee23b1, type: 3}
+  magicCircle: {fileID: 21300000, guid: b7b0de3a63018ae4380029f2a83e391e, type: 3}
+  battleBackground: {fileID: 21300000, guid: e6a333cefc375cf469f42b99534f2c84, type: 3}

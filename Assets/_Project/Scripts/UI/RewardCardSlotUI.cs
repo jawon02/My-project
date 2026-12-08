@@ -25,11 +25,9 @@ public class RewardCardSlotUI : MonoBehaviour, IPointerClickHandler
     public TMP_Text typeText;
     public TMP_Text descriptionText;
 
-    [Header("색 (인스펙터에서 바꿀 수 있다)")]
-    public Color backgroundColor = new Color(0.16f, 0.22f, 0.32f, 0.98f);
-    public Color commonColor = new Color(0.85f, 0.85f, 0.85f, 1f);       // 일반: 흰/회색
-    public Color rareColor = new Color(0.40f, 0.65f, 1f, 1f);            // 희귀: 파랑
-    public Color legendaryColor = new Color(1f, 0.80f, 0.25f, 1f);       // 전설: 금색
+    [Header("테마 (Phase 10-B) — 색은 테마에서 읽는다. 비어 있으면 기본값 테마")]
+    public UITheme theme;
+    [Range(0f, 1f)] public float backgroundAlpha = 0.98f;   // 칸 바탕 = 테마 panel 색 + 이 투명도 (등급 글자 색도 테마)
 
     private CardData shownData;       // 지금 보여 주는 카드 (같은 카드면 표시용 인스턴스를 다시 만들지 않는다)
     private CardInstance shownCard;   // 표시 전용 인스턴스 (덱에 들어가지 않는다)
@@ -42,6 +40,8 @@ public class RewardCardSlotUI : MonoBehaviour, IPointerClickHandler
             gameObject.SetActive(true);
         }
         slotIndex = index;
+        UITheme t = UITheme.Resolve(theme);
+        Color backgroundColor = UITheme.WithAlpha(t.panel, backgroundAlpha);
         if (background != null && background.color != backgroundColor)
         {
             background.color = backgroundColor;
@@ -57,7 +57,7 @@ public class RewardCardSlotUI : MonoBehaviour, IPointerClickHandler
         BattleUI.SetText(rarityText, GetRarityText(data.rarity));
         if (rarityText != null)
         {
-            rarityText.color = GetRarityColor(data.rarity);
+            rarityText.color = t.GetRarityColor(data.rarity);   // 등급 색은 테마에서 (Docs/15 2-2)
         }
         BattleUI.SetText(nameText, shownCard.Name);
         ShowFormula(shownCard.FormulaText);
@@ -112,16 +112,5 @@ public class RewardCardSlotUI : MonoBehaviour, IPointerClickHandler
             case CardRarity.Legendary: return "전설";
         }
         return "일반";
-    }
-
-    /// <summary>등급 → 글자 색 (인스펙터 색 사용)</summary>
-    private Color GetRarityColor(CardRarity rarity)
-    {
-        switch (rarity)
-        {
-            case CardRarity.Rare: return rareColor;
-            case CardRarity.Legendary: return legendaryColor;
-        }
-        return commonColor;
     }
 }

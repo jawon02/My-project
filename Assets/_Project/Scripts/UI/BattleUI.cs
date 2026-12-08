@@ -22,6 +22,7 @@ public class BattleUI : MonoBehaviour
 {
     [Header("연결 (메뉴가 자동으로 채운다)")]
     public CombatManager combat;
+    public UITheme theme;                 // Phase 10-B: UI 색·폰트·그림 테마 (메뉴가 연결. 10-C·10-D에서 사용)
 
     [Header("상단: 전투 로그")]
     public TMP_Text logText;

@@ -21,8 +21,9 @@ public class RestCardSlotUI : MonoBehaviour, IPointerClickHandler
     public TMP_Text changeText;       // "6 → 9" (강화 전 수치 → 강화 후 수치)
     public TMP_Text descriptionText;  // 강화 후 설명
 
-    [Header("색 (인스펙터에서 바꿀 수 있다)")]
-    public Color backgroundColor = new Color(0.16f, 0.22f, 0.32f, 0.98f);
+    [Header("테마 (Phase 10-B) — 색은 테마에서 읽는다. 비어 있으면 기본값 테마")]
+    public UITheme theme;
+    [Range(0f, 1f)] public float backgroundAlpha = 0.98f;   // 칸 바탕 = 테마 panel 색 + 이 투명도
 
     private CardInstance shownCard;      // 지금 보여 주는 실제 덱 카드 (읽기만 한다)
     private CardInstance previewCard;    // 강화 후 미리보기용 임시 카드 (덱에 들어가지 않는다)
@@ -39,6 +40,7 @@ public class RestCardSlotUI : MonoBehaviour, IPointerClickHandler
         {
             gameObject.SetActive(true);
         }
+        Color backgroundColor = UITheme.WithAlpha(UITheme.Resolve(theme).panel, backgroundAlpha);
         if (background != null && background.color != backgroundColor)
         {
             background.color = backgroundColor;

@@ -61,6 +61,13 @@ public static class BattleUISceneBuilder
     private const string BoldTtfPath = FontFolder + "/NotoSansKR-Bold.ttf";
     private const string RegularFontAssetPath = FontFolder + "/NotoSansKR-Regular SDF.asset";
     private const string BoldFontAssetPath = FontFolder + "/NotoSansKR-Bold SDF.asset";
+    private const string TitleTtfPath = FontFolder + "/NotoSerifKR-Bold.ttf";               // Phase 10-B: 제목 폰트 (Docs/16 Q4)
+    private const string TitleFontAssetPath = FontFolder + "/NotoSerifKR-Bold SDF.asset";
+
+    // Phase 10-B: UI 테마 에셋과 테마에 연결할 그림 경로 (ArtImportSetup과 같은 파일)
+    private const string UIThemeFolder = "Assets/_Project/Data/UI";
+    private const string UIThemePath = UIThemeFolder + "/UITheme.asset";
+    private const string ArtFolder = "Assets/_Project/Art";
 
     private const string CardFolder = "Assets/_Project/Data/Cards";
     private const string EnemyFolder = "Assets/_Project/Data/Enemies";
@@ -82,6 +89,8 @@ public static class BattleUISceneBuilder
     // 만들 때 쓰는 폰트 (메뉴 실행 중에만 사용)
     private static TMP_FontAsset regularFont;
     private static TMP_FontAsset boldFont;
+    private static TMP_FontAsset titleFont;   // Phase 10-B: 화면·패널 제목 (Noto Serif KR, 없으면 boldFont)
+    private static UITheme theme;             // Phase 10-B: 색·폰트를 꺼내 쓰는 테마 (메뉴 실행 중에만 사용)
 
     // ---------------------------------------------------------------
     // 메뉴 1: 씬 만들기
@@ -337,6 +346,19 @@ public static class BattleUISceneBuilder
         {
             boldFont = regularFont;   // Bold가 없으면 Regular로 대신한다
         }
+
+        // Phase 10-B: UI 테마 (없으면 만들고, 있으면 그대로 사용). 글자 폰트는 테마에서 꺼낸다
+        // → 사용자가 테마 인스펙터에서 폰트를 바꾸면 그 폰트로 만들어진다.
+        theme = GetOrCreateUITheme();
+        if (theme.bodyFont != null)
+        {
+            regularFont = theme.bodyFont;
+        }
+        if (theme.boldFont != null)
+        {
+            boldFont = theme.boldFont;
+        }
+        titleFont = theme.titleFont != null ? theme.titleFont : boldFont;   // Serif가 없으면 Bold로 대신 (Docs/16 Q4)
         return true;
     }
 
@@ -486,6 +508,84 @@ public static class BattleUISceneBuilder
         AssetDatabase.SaveAssets();
         Debug.Log("[Font] Font Asset 생성: " + assetPath);
         return fontAsset;
+    }
+
+    // ---------------------------------------------------------------
+    // UI 테마 (Phase 10-B)
+    // ---------------------------------------------------------------
+
+    /// <summary>
+    /// Data/UI/UITheme.asset 을 불러온다. 없으면 새로 만든다 (색 = Docs/15 기본값).
+    /// 이미 있으면 사용자가 인스펙터에서 바꾼 값을 그대로 두고, 비어 있는 폰트·그림 칸만 채운다.
+    /// </summary>
+    private static UITheme GetOrCreateUITheme()
+    {
+        UITheme asset = AssetDatabase.LoadAssetAtPath<UITheme>(UIThemePath);
+        if (asset == null)
+        {
+            if (!AssetDatabase.IsValidFolder(UIThemeFolder))
+            {
+                AssetDatabase.CreateFolder(DataFolder, "UI");
+            }
+            asset = ScriptableObject.CreateInstance<UITheme>();
+            AssetDatabase.CreateAsset(asset, UIThemePath);
+            Debug.Log("[UITheme] 테마 에셋 생성: " + UIThemePath);
+        }
+
+        // 폰트: 비어 있는 칸만 채운다
+        if (asset.bodyFont == null)
+        {
+            asset.bodyFont = regularFont;
+        }
+        if (asset.boldFont == null)
+        {
+            asset.boldFont = boldFont;
+        }
+        if (asset.titleFont == null)
+        {
+            if (AssetDatabase.LoadAssetAtPath<Font>(TitleTtfPath) != null)
+            {
+                asset.titleFont = GetOrCreateFontAsset(TitleTtfPath, TitleFontAssetPath);
+            }
+            else
+            {
+                // 칸은 비워 둔다 → 나중에 Serif 폰트를 넣고 메뉴를 다시 실행하면 그때 채워진다
+                Debug.LogWarning("[UITheme] Noto Serif KR 없음: Google Fonts에서 NotoSerifKR-Bold.ttf를 Fonts 폴더에 넣으세요. 지금은 Noto Sans KR Bold로 대체");
+            }
+        }
+
+        // 그림: 비어 있는 칸만 채운다 (10-C·10-D에서 사용)
+        if (asset.frameCommon == null) asset.frameCommon = LoadSprite("/Cards/Frames/CardFrame_Common.png");
+        if (asset.frameRare == null) asset.frameRare = LoadSprite("/Cards/Frames/CardFrame_Rare.png");
+        if (asset.frameLegendary == null) asset.frameLegendary = LoadSprite("/Cards/Frames/CardFrame_Legendary.png");
+        if (asset.nameBanner == null) asset.nameBanner = LoadSprite("/Cards/Frames/CardNameBanner.png");
+        if (asset.typeIconAttack == null) asset.typeIconAttack = LoadSprite("/Icons/CardType/CardType_Attack.png");
+        if (asset.typeIconDefend == null) asset.typeIconDefend = LoadSprite("/Icons/CardType/CardType_Defend.png");
+        if (asset.typeIconBuff == null) asset.typeIconBuff = LoadSprite("/Icons/CardType/CardType_Buff.png");
+        if (asset.typeIconSpecial == null) asset.typeIconSpecial = LoadSprite("/Icons/CardType/CardType_Special.png");
+        if (asset.intentAttack == null) asset.intentAttack = LoadSprite("/Icons/Intent/Intent_Attack.png");
+        if (asset.intentDefend == null) asset.intentDefend = LoadSprite("/Icons/Intent/Intent_Defend.png");
+        if (asset.intentSelfBuff == null) asset.intentSelfBuff = LoadSprite("/Icons/Intent/Intent_SelfBuff.png");
+        if (asset.intentAllyBuff == null) asset.intentAllyBuff = LoadSprite("/Icons/Intent/Intent_AllyBuff.png");
+        if (asset.intentAllyHeal == null) asset.intentAllyHeal = LoadSprite("/Icons/Intent/Intent_AllyHeal.png");
+        if (asset.magicCircle == null) asset.magicCircle = LoadSprite("/MagicCircles/MagicCircle_Geometric.png");
+        if (asset.battleBackground == null) asset.battleBackground = LoadSprite("/Backgrounds/Background_Battle01.png");
+
+        EditorUtility.SetDirty(asset);
+        AssetDatabase.SaveAssets();
+        return asset;
+    }
+
+    /// <summary>Art 폴더 아래 그림을 Sprite로 불러온다. 없거나 Sprite 설정이 아니면 null (경고만)</summary>
+    private static Sprite LoadSprite(string pathUnderArt)
+    {
+        string path = ArtFolder + pathUnderArt;
+        Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        if (sprite == null)
+        {
+            Debug.LogWarning("[UITheme] 그림을 Sprite로 불러오지 못했다 (Art 가져오기 설정 메뉴를 먼저 실행): " + path);
+        }
+        return sprite;
     }
 
     // ---------------------------------------------------------------
@@ -726,34 +826,41 @@ public static class BattleUISceneBuilder
 
         BattleUI ui = canvasObj.AddComponent<BattleUI>();
         ui.combat = combat;
+        ui.theme = theme;   // Phase 10-B (10-C·10-D에서 사용)
         Transform rootT = canvasObj.transform;
 
+        // Phase 10-B: 색은 모두 테마에서 꺼낸다. 투명도(알파)는 지금까지 값 그대로 (배치·크기 변경 없음)
         // 전체 배경
-        CreatePanel(rootT, "Background", new Vector2(0f, 0f), new Vector2(1f, 1f), new Color(0.07f, 0.08f, 0.10f, 1f));
+        CreatePanel(rootT, "Background", new Vector2(0f, 0f), new Vector2(1f, 1f), UITheme.WithAlpha(theme.background, 1f));
 
         // --- 상단: 전투 로그 5줄 ---
-        RectTransform logPanel = CreatePanel(rootT, "LogPanel", new Vector2(0.01f, 0.83f), new Vector2(0.99f, 0.99f), new Color(0f, 0f, 0f, 0.55f));
+        RectTransform logPanel = CreatePanel(rootT, "LogPanel", new Vector2(0.01f, 0.83f), new Vector2(0.99f, 0.99f), UITheme.WithAlpha(theme.background, 0.55f));
         ui.logText = CreateText(logPanel, "LogText", "(전투 로그)", 26, TextAlignmentOptions.TopLeft, regularFont);
+        ui.logText.color = theme.textSecondary;
         Stretch(ui.logText.rectTransform, 20, 10);
-        // Phase 7-C: 로그 패널 오른쪽 위 "전투 1/3" (RunManager가 없는 씬에서는 빈 글자)
-        ui.runProgressText = CreateText(logPanel, "RunProgressText", "", 30, TextAlignmentOptions.TopRight, boldFont);
+        // Phase 7-C: 로그 패널 오른쪽 위 "전투 1/3" (RunManager가 없는 씬에서는 빈 글자). 10-B: 제목 폰트
+        ui.runProgressText = CreateText(logPanel, "RunProgressText", "", 30, TextAlignmentOptions.TopRight, titleFont);
         RectTransform progressRect = ui.runProgressText.rectTransform;
         progressRect.anchorMin = new Vector2(0.75f, 0f);
         progressRect.anchorMax = new Vector2(1f, 1f);
         progressRect.offsetMin = new Vector2(0f, 10f);
         progressRect.offsetMax = new Vector2(-20f, -10f);
-        ui.runProgressText.color = new Color(1f, 0.85f, 0.35f, 1f);
+        ui.runProgressText.color = theme.arcaneGold;
         ui.runProgressText.raycastTarget = false;
 
         // --- 왼쪽: 플레이어 ---
-        RectTransform playerPanel = CreatePanel(rootT, "PlayerPanel", new Vector2(0.01f, 0.41f), new Vector2(0.22f, 0.81f), new Color(0.14f, 0.18f, 0.26f, 0.95f));
+        RectTransform playerPanel = CreatePanel(rootT, "PlayerPanel", new Vector2(0.01f, 0.41f), new Vector2(0.22f, 0.81f), UITheme.WithAlpha(theme.surface, 0.95f));
         AddVerticalLayout(playerPanel.gameObject, 16, 8);
         ui.turnText = CreateText(playerPanel, "TurnText", "턴", 24, TextAlignmentOptions.Left, regularFont);
-        CreateText(playerPanel, "PlayerTitle", "플레이어", 34, TextAlignmentOptions.Left, boldFont);
+        ui.turnText.color = theme.textSecondary;
+        CreateText(playerPanel, "PlayerTitle", "플레이어", 34, TextAlignmentOptions.Left, titleFont);
         ui.playerHpText = CreateText(playerPanel, "HpText", "HP", 30, TextAlignmentOptions.Left, boldFont);
+        ui.playerHpText.color = theme.hp;
         ui.playerBlockText = CreateText(playerPanel, "BlockText", "방어도", 28, TextAlignmentOptions.Left, regularFont);
+        ui.playerBlockText.color = theme.defense;
         ui.playerEnergyText = CreateText(playerPanel, "EnergyText", "에너지", 28, TextAlignmentOptions.Left, regularFont);
         ui.playerEffectsText = CreateText(playerPanel, "EffectsText", "상태 효과", 24, TextAlignmentOptions.Left, regularFont);
+        ui.playerEffectsText.color = theme.textSecondary;
 
         // --- 가운데~오른쪽: 적 칸 (Enemies 리스트 수만큼, 왼쪽부터 1번) ---
         RectTransform enemyArea = CreateEmpty(rootT, "EnemyArea", new Vector2(0.24f, 0.41f), new Vector2(0.99f, 0.81f));
@@ -792,27 +899,27 @@ public static class BattleUISceneBuilder
         }
 
         // --- 왼쪽 아래: 뽑기 / 버림 더미 ---
-        RectTransform pilePanel = CreatePanel(rootT, "PilePanel", new Vector2(0.01f, 0.02f), new Vector2(0.12f, 0.39f), new Color(0.14f, 0.14f, 0.18f, 0.95f));
+        RectTransform pilePanel = CreatePanel(rootT, "PilePanel", new Vector2(0.01f, 0.02f), new Vector2(0.12f, 0.39f), UITheme.WithAlpha(theme.surface, 0.95f));
         AddVerticalLayout(pilePanel.gameObject, 14, 20);
         ui.drawPileText = CreateText(pilePanel, "DrawPileText", "뽑기 더미", 28, TextAlignmentOptions.Center, regularFont);
         ui.discardPileText = CreateText(pilePanel, "DiscardPileText", "버림 더미", 28, TextAlignmentOptions.Center, regularFont);
         ui.deckCountText = CreateText(pilePanel, "DeckCountText", "덱", 26, TextAlignmentOptions.Center, regularFont);   // Phase 7-C: 런 덱 장수
-        ui.deckCountText.color = new Color(0.6f, 0.85f, 1f, 1f);
+        ui.deckCountText.color = theme.arcaneCyan;
 
         // --- 오른쪽 아래: 에너지 + 턴 종료 버튼 ---
-        RectTransform energyPanel = CreatePanel(rootT, "EnergyPanel", new Vector2(0.88f, 0.02f), new Vector2(0.99f, 0.39f), new Color(0.14f, 0.14f, 0.18f, 0.95f));
+        RectTransform energyPanel = CreatePanel(rootT, "EnergyPanel", new Vector2(0.88f, 0.02f), new Vector2(0.99f, 0.39f), UITheme.WithAlpha(theme.surface, 0.95f));
         AddVerticalLayout(energyPanel.gameObject, 14, 20);
         ui.energyText = CreateText(energyPanel, "EnergyText", "에너지", 34, TextAlignmentOptions.Center, boldFont);
-        ui.endTurnButton = CreateButton(energyPanel, "EndTurnButton", "턴 종료", 30);   // 클릭 연결은 BattleUI.Start()가 한다
+        ui.endTurnButton = CreateButton(energyPanel, "EndTurnButton", "턴 종료", 30, titleFont);   // 클릭 연결은 BattleUI.Start()가 한다
 
         // --- 가운데: 카드 보상 패널 (Phase 7-C) ---
         // 화면 전체를 덮는 반투명 판(Image)이 클릭을 받아서, 패널이 켜져 있는 동안 뒤의 손패·적·턴 종료 버튼은 눌리지 않는다.
         // 모든 씬에 만들어지지만 BattleUI에 RunManager가 연결된 씬(MainRun)에서만 켜진다. 처음에는 꺼 둔다.
-        RectTransform rewardPanel = CreatePanel(rootT, "RewardPanel", Vector2.zero, Vector2.one, new Color(0f, 0f, 0f, 0.7f));
-        RectTransform rewardBox = CreatePanel(rewardPanel, "RewardBox", new Vector2(0.2f, 0.12f), new Vector2(0.8f, 0.88f), new Color(0.12f, 0.14f, 0.20f, 0.98f));
+        RectTransform rewardPanel = CreatePanel(rootT, "RewardPanel", Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.background, 0.7f));
+        RectTransform rewardBox = CreatePanel(rewardPanel, "RewardBox", new Vector2(0.2f, 0.12f), new Vector2(0.8f, 0.88f), UITheme.WithAlpha(theme.surface, 0.98f));
         AddVerticalLayout(rewardBox.gameObject, 30, 20);
         rewardBox.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
-        CreateText(rewardBox, "RewardTitle", "카드 보상 · 1장을 고르세요", 44, TextAlignmentOptions.Center, boldFont);
+        CreateText(rewardBox, "RewardTitle", "카드 보상 · 1장을 고르세요", 44, TextAlignmentOptions.Center, titleFont);
 
         RectTransform rewardArea = CreateEmpty(rewardBox, "RewardCardArea", Vector2.zero, Vector2.one);
         rewardArea.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;   // 남는 높이를 카드 줄이 차지
@@ -836,8 +943,8 @@ public static class BattleUISceneBuilder
         // --- 가운데: 휴식 패널 (Phase 8-B) ---
         // 보상 패널과 같은 반투명 전체 판이라서, 켜져 있는 동안 뒤의 손패·적·턴 종료 버튼은 눌리지 않는다.
         // 모든 씬에 만들어지지만 BattleUI에 RunManager가 연결되고 휴식 중(Resting)일 때만 켜진다. 처음에는 꺼 둔다.
-        RectTransform restPanel = CreatePanel(rootT, "RestPanel", Vector2.zero, Vector2.one, new Color(0f, 0f, 0f, 0.7f));
-        RectTransform restBox = CreatePanel(restPanel, "RestBox", new Vector2(0.08f, 0.06f), new Vector2(0.92f, 0.94f), new Color(0.12f, 0.14f, 0.20f, 0.98f));
+        RectTransform restPanel = CreatePanel(rootT, "RestPanel", Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.background, 0.7f));
+        RectTransform restBox = CreatePanel(restPanel, "RestBox", new Vector2(0.08f, 0.06f), new Vector2(0.92f, 0.94f), UITheme.WithAlpha(theme.surface, 0.98f));
         AddVerticalLayout(restBox.gameObject, 30, 20);
         restBox.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
 
@@ -848,7 +955,7 @@ public static class BattleUISceneBuilder
         VerticalLayoutGroup restChoiceLayout = restChoice.GetComponent<VerticalLayoutGroup>();
         restChoiceLayout.childAlignment = TextAnchor.MiddleCenter;
         restChoiceLayout.padding = new RectOffset(350, 350, 40, 40);   // 버튼이 화면 끝까지 늘어나지 않게 좌우 여백
-        CreateText(restChoice, "RestTitle", "휴식 · 하나를 고르세요", 44, TextAlignmentOptions.Center, boldFont);
+        CreateText(restChoice, "RestTitle", "휴식 · 하나를 고르세요", 44, TextAlignmentOptions.Center, titleFont);
         ui.restHpText = CreateText(restChoice, "RestHpText", "체력 0/0", 32, TextAlignmentOptions.Center, regularFont);
         ui.restHealButton = CreateButton(restChoice, "RestHealButton", "체력 회복 +0", 34);   // 클릭 연결은 BattleUI.Start()가 한다
         ui.restHealButtonLabel = ui.restHealButton.GetComponentInChildren<TMP_Text>();
@@ -860,7 +967,7 @@ public static class BattleUISceneBuilder
         restUpgrade.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;
         AddVerticalLayout(restUpgrade.gameObject, 0, 20);
         restUpgrade.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
-        CreateText(restUpgrade, "RestUpgradeTitle", "카드 강화 · 1장을 고르세요", 44, TextAlignmentOptions.Center, boldFont);
+        CreateText(restUpgrade, "RestUpgradeTitle", "카드 강화 · 1장을 고르세요", 44, TextAlignmentOptions.Center, titleFont);
 
         RectTransform restArea = CreateEmpty(restUpgrade, "RestCardArea", Vector2.zero, Vector2.one);
         restArea.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;   // 남는 높이를 카드 격자가 차지
@@ -886,11 +993,11 @@ public static class BattleUISceneBuilder
         // --- 가운데: 승리·패배 패널 (Phase 5-C) ---
         // 맨 마지막에 만들어 가장 위에 그려진다. 화면 전체를 덮는 반투명 판(Image)이 클릭을 받아서
         // 패널이 켜져 있는 동안 뒤의 카드·적·턴 종료 버튼은 눌리지 않는다. 처음에는 꺼 둔다.
-        RectTransform resultPanel = CreatePanel(rootT, "ResultPanel", Vector2.zero, Vector2.one, new Color(0f, 0f, 0f, 0.65f));
-        RectTransform resultBox = CreatePanel(resultPanel, "ResultBox", new Vector2(0.36f, 0.33f), new Vector2(0.64f, 0.67f), new Color(0.14f, 0.16f, 0.22f, 0.98f));
+        RectTransform resultPanel = CreatePanel(rootT, "ResultPanel", Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.background, 0.65f));
+        RectTransform resultBox = CreatePanel(resultPanel, "ResultBox", new Vector2(0.36f, 0.33f), new Vector2(0.64f, 0.67f), UITheme.WithAlpha(theme.surface, 0.98f));
         AddVerticalLayout(resultBox.gameObject, 40, 30);
         resultBox.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
-        ui.resultText = CreateText(resultBox, "ResultText", "승리", 80, TextAlignmentOptions.Center, boldFont);
+        ui.resultText = CreateText(resultBox, "ResultText", "승리", 80, TextAlignmentOptions.Center, titleFont);
         ui.restartButton = CreateButton(resultBox, "RestartButton", "다시 시작", 36);   // 클릭 연결은 BattleUI.Start()가 한다
         ui.restartButtonLabel = ui.restartButton.GetComponentInChildren<TMP_Text>(true);   // Phase 7-C: "새 런" / "다시 시작"
         ui.resultPanel = resultPanel.gameObject;
@@ -901,12 +1008,13 @@ public static class BattleUISceneBuilder
 
     private static EnemySlotUI CreateEnemySlot(Transform parent, int number)
     {
-        RectTransform slotRect = CreatePanel(parent, "EnemySlot_" + number, Vector2.zero, Vector2.one, new Color(0.22f, 0.20f, 0.24f, 0.95f));
+        RectTransform slotRect = CreatePanel(parent, "EnemySlot_" + number, Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.panel, 0.95f));
         LayoutElement layout = slotRect.gameObject.AddComponent<LayoutElement>();
         layout.minWidth = 240;
         layout.preferredWidth = 380;
 
         EnemySlotUI slot = slotRect.gameObject.AddComponent<EnemySlotUI>();
+        slot.theme = theme;
         slot.background = slotRect.GetComponent<Image>();
 
         // 글자들을 담는 content (적이 죽으면 이것만 꺼서 칸을 비운다)
@@ -916,32 +1024,38 @@ public static class BattleUISceneBuilder
 
         slot.titleText = CreateText(content, "TitleText", number + "번 적", 30, TextAlignmentOptions.Left, boldFont);
         slot.hpText = CreateText(content, "HpText", "HP", 28, TextAlignmentOptions.Left, boldFont);
+        slot.hpText.color = theme.hp;
         slot.blockText = CreateText(content, "BlockText", "방어도", 26, TextAlignmentOptions.Left, regularFont);
+        slot.blockText.color = theme.defense;
         slot.effectsText = CreateText(content, "EffectsText", "상태 효과", 22, TextAlignmentOptions.Left, regularFont);
+        slot.effectsText.color = theme.textSecondary;
         slot.intentText = CreateText(content, "IntentText", "다음 행동", 24, TextAlignmentOptions.Left, regularFont);
-        slot.intentText.color = new Color(1f, 0.85f, 0.5f, 1f);   // 행동 예고는 눈에 띄게
+        slot.intentText.color = theme.arcaneGold;   // 행동 예고는 눈에 띄게
         return slot;
     }
 
     private static CardSlotUI CreateCardSlot(Transform parent, int index)
     {
-        RectTransform cardRect = CreatePanel(parent, "CardSlot_" + (index + 1), Vector2.zero, Vector2.one, new Color(0.16f, 0.22f, 0.32f, 0.95f));
+        RectTransform cardRect = CreatePanel(parent, "CardSlot_" + (index + 1), Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.panel, 0.95f));
         LayoutElement layout = cardRect.gameObject.AddComponent<LayoutElement>();
         layout.minWidth = 120;
         layout.preferredWidth = 190;
         AddVerticalLayout(cardRect.gameObject, 10, 6);
 
         CardSlotUI slot = cardRect.gameObject.AddComponent<CardSlotUI>();
+        slot.theme = theme;
         slot.background = cardRect.GetComponent<Image>();
         slot.canvasGroup = cardRect.gameObject.AddComponent<CanvasGroup>();   // 에너지 부족 시 흐리게 (클릭은 그대로)
         slot.keyText = CreateText(cardRect, "KeyText", "[" + (index + 1) + "]", 18, TextAlignmentOptions.Left, regularFont);
+        slot.keyText.color = theme.textSecondary;
         slot.nameText = CreateText(cardRect, "NameText", "카드 이름", 26, TextAlignmentOptions.Center, boldFont);
         // Phase 6-C: 수학 카드 공식 ("+2" / "×2"). 공식이 없는 일반 카드는 CardSlotUI가 이 칸을 끈다.
         slot.formulaText = CreateText(cardRect, "FormulaText", "공식", 30, TextAlignmentOptions.Center, boldFont);
-        slot.formulaText.color = new Color(1f, 0.85f, 0.35f, 1f);
+        slot.formulaText.color = theme.arcaneGold;
         slot.costText = CreateText(cardRect, "CostText", "비용", 22, TextAlignmentOptions.Center, regularFont);
-        slot.costText.color = new Color(0.6f, 0.85f, 1f, 1f);
+        slot.costText.color = theme.arcaneCyan;
         slot.typeText = CreateText(cardRect, "TypeText", "종류 · 대상", 20, TextAlignmentOptions.Center, regularFont);
+        slot.typeText.color = theme.textSecondary;
         slot.descriptionText = CreateText(cardRect, "DescriptionText", "효과 설명", 22, TextAlignmentOptions.Center, regularFont);
         return slot;
     }
@@ -949,7 +1063,7 @@ public static class BattleUISceneBuilder
     /// <summary>보상 카드 칸 (Phase 7-C). 손패 카드 칸과 같은 모양 + 등급 글자. 크기는 손패 칸보다 조금 크다.</summary>
     private static RewardCardSlotUI CreateRewardSlot(Transform parent, int index)
     {
-        RectTransform cardRect = CreatePanel(parent, "RewardSlot_" + (index + 1), Vector2.zero, Vector2.one, new Color(0.16f, 0.22f, 0.32f, 0.98f));
+        RectTransform cardRect = CreatePanel(parent, "RewardSlot_" + (index + 1), Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.panel, 0.98f));
         LayoutElement layout = cardRect.gameObject.AddComponent<LayoutElement>();
         layout.minWidth = 200;
         layout.preferredWidth = 280;
@@ -957,14 +1071,16 @@ public static class BattleUISceneBuilder
 
         RewardCardSlotUI slot = cardRect.gameObject.AddComponent<RewardCardSlotUI>();
         slot.slotIndex = index;
+        slot.theme = theme;
         slot.background = cardRect.GetComponent<Image>();
         slot.rarityText = CreateText(cardRect, "RarityText", "일반", 22, TextAlignmentOptions.Center, boldFont);
         slot.nameText = CreateText(cardRect, "NameText", "카드 이름", 30, TextAlignmentOptions.Center, boldFont);
         slot.formulaText = CreateText(cardRect, "FormulaText", "공식", 34, TextAlignmentOptions.Center, boldFont);
-        slot.formulaText.color = new Color(1f, 0.85f, 0.35f, 1f);
+        slot.formulaText.color = theme.arcaneGold;
         slot.costText = CreateText(cardRect, "CostText", "비용", 24, TextAlignmentOptions.Center, regularFont);
-        slot.costText.color = new Color(0.6f, 0.85f, 1f, 1f);
+        slot.costText.color = theme.arcaneCyan;
         slot.typeText = CreateText(cardRect, "TypeText", "종류 · 대상", 22, TextAlignmentOptions.Center, regularFont);
+        slot.typeText.color = theme.textSecondary;
         slot.descriptionText = CreateText(cardRect, "DescriptionText", "효과 설명", 24, TextAlignmentOptions.Center, regularFont);
         return slot;
     }
@@ -972,14 +1088,15 @@ public static class BattleUISceneBuilder
     /// <summary>휴식 강화 후보 카드 칸 1개 (Phase 8-B): 이름 "타격 → 타격+" / 수치 "6 → 9" / 강화 후 설명. 칸 크기는 격자가 정한다</summary>
     private static RestCardSlotUI CreateRestSlot(Transform parent, int index)
     {
-        RectTransform cardRect = CreatePanel(parent, "RestSlot_" + (index + 1), Vector2.zero, Vector2.one, new Color(0.16f, 0.22f, 0.32f, 0.98f));
+        RectTransform cardRect = CreatePanel(parent, "RestSlot_" + (index + 1), Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.panel, 0.98f));
         AddVerticalLayout(cardRect.gameObject, 10, 4);
 
         RestCardSlotUI slot = cardRect.gameObject.AddComponent<RestCardSlotUI>();
+        slot.theme = theme;
         slot.background = cardRect.GetComponent<Image>();
         slot.nameText = CreateText(cardRect, "NameText", "카드 → 카드+", 24, TextAlignmentOptions.Center, boldFont);
         slot.changeText = CreateText(cardRect, "ChangeText", "0 → 0", 30, TextAlignmentOptions.Center, boldFont);
-        slot.changeText.color = new Color(1f, 0.85f, 0.35f, 1f);
+        slot.changeText.color = theme.arcaneGold;
         slot.descriptionText = CreateText(cardRect, "DescriptionText", "강화 후 설명", 20, TextAlignmentOptions.Center, regularFont);
         return slot;
     }
@@ -1043,7 +1160,7 @@ public static class BattleUISceneBuilder
         tmp.text = text;
         tmp.fontSize = size;
         tmp.alignment = alignment;
-        tmp.color = Color.white;
+        tmp.color = theme.text;   // Phase 10-B: 기본 글자색 = 테마 text (필요한 글자만 따로 바꾼다)
         tmp.textWrappingMode = TextWrappingModes.Normal;
         tmp.raycastTarget = false;   // 글자는 클릭을 막지 않게
         return tmp;
@@ -1074,10 +1191,16 @@ public static class BattleUISceneBuilder
     /// <summary>글자가 있는 버튼. Navigation은 마지막에 한꺼번에 None으로 바꾼다.</summary>
     private static Button CreateButton(Transform parent, string name, string label, float size)
     {
+        return CreateButton(parent, name, label, size, boldFont);
+    }
+
+    /// <summary>글자 폰트를 직접 고르는 버튼 (Phase 10-B: 턴 종료 버튼은 제목 폰트)</summary>
+    private static Button CreateButton(Transform parent, string name, string label, float size, TMP_FontAsset font)
+    {
         GameObject obj = new GameObject(name, typeof(RectTransform));
         obj.transform.SetParent(parent, false);
         Image image = obj.AddComponent<Image>();
-        image.color = new Color(0.55f, 0.25f, 0.20f, 1f);
+        image.color = UITheme.WithAlpha(theme.border, 1f);   // Phase 10-B: 버튼 바탕 = 테마 border (버튼 그림은 10-D)
         Button button = obj.AddComponent<Button>();
         button.targetGraphic = image;
 
@@ -1085,7 +1208,7 @@ public static class BattleUISceneBuilder
         layout.minHeight = 90;
         layout.preferredHeight = 110;
 
-        TextMeshProUGUI text = CreateText(obj.transform, "Label", label, size, TextAlignmentOptions.Center, boldFont);
+        TextMeshProUGUI text = CreateText(obj.transform, "Label", label, size, TextAlignmentOptions.Center, font);
         Stretch(text.rectTransform, 4, 4);
         return button;
     }

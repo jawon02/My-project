@@ -25,10 +25,11 @@ public class CardSlotUI : MonoBehaviour, IPointerClickHandler
     public TMP_Text typeText;         // "공격 · 단일"
     public TMP_Text descriptionText;  // "적 1명에게 피해 9"
 
-    [Header("색 (인스펙터에서 바꿀 수 있다)")]
-    public Color normalColor = new Color(0.16f, 0.22f, 0.32f, 0.95f);
-    public Color upgradedColor = new Color(0.18f, 0.32f, 0.22f, 0.95f);   // 강화된 카드
-    [Range(0f, 1f)] public float unaffordableAlpha = 0.4f;                // 에너지 부족 카드의 투명도 (흐리게)
+    [Header("테마 (Phase 10-B) — 색은 테마에서 읽는다. 비어 있으면 기본값 테마")]
+    public UITheme theme;
+    [Range(0f, 1f)] public float backgroundAlpha = 0.95f;    // 보통 카드 바탕 = 테마 panel 색 + 이 투명도
+    [Range(0f, 1f)] public float upgradedAlpha = 0.25f;      // 강화된 카드 바탕 = 테마 arcaneGold 색 + 이 투명도 (10-C에서 금빛 테두리로 교체 예정)
+    [Range(0f, 1f)] public float unaffordableAlpha = 0.4f;   // 에너지 부족 카드의 투명도 (흐리게)
 
     /// <summary>
     /// 카드 한 장을 보여 준다. handIndex = 손패 번호(0부터)
@@ -43,7 +44,10 @@ public class CardSlotUI : MonoBehaviour, IPointerClickHandler
         }
         if (background != null)
         {
-            background.color = card.isUpgraded ? upgradedColor : normalColor;
+            // 강화된 카드는 금색을 옅게, 보통 카드는 panel 색 (강화 표시는 금색: Docs/13·Phase 9 확정)
+            UITheme t = UITheme.Resolve(theme);
+            background.color = card.isUpgraded ? UITheme.WithAlpha(t.arcaneGold, upgradedAlpha)
+                                               : UITheme.WithAlpha(t.panel, backgroundAlpha);
         }
         if (canvasGroup != null)
         {
