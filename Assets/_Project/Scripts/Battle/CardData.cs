@@ -93,6 +93,10 @@ public class CardData : ScriptableObject
     [Header("보상 정보 (Phase 7-B)")]
     public CardRarity rarity = CardRarity.Common;   // 카드 등급. 보상 후보를 뽑을 때 등급별 확률에 쓰인다.
 
+    [Header("화면 표시 (Phase 10-C)")]
+    public Sprite artwork;                 // 카드 그림 (그림 창 전용, 3:2). 비어 있으면 마법진 + 종류 아이콘을 대신 보여 준다.
+                                           // 표시 전용! 전투 계산에는 쓰지 않는다.
+
     [TextArea]
     public string description = "";        // 설명 (지금은 메모 용도)
 }

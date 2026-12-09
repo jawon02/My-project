@@ -70,6 +70,9 @@ public static class BattleUISceneBuilder
     private const string ArtFolder = "Assets/_Project/Art";
 
     private const string CardFolder = "Assets/_Project/Data/Cards";
+    private const string MathMultiplyCardPath = CardFolder + "/MathMultiply.asset";         // Phase 10-C: 그림을 연결할 카드
+    private const string MathMultiplyArtPath = "/Cards/Art/Card_MathMultiply.png";          // Art 폴더 아래 경로
+    private const float RewardCardWidth = 280f;                                             // Phase 10-C: 보상 카드 폭 (높이 = 폭 × 1.5)
     private const string EnemyFolder = "Assets/_Project/Data/Enemies";
     private const string DataFolder = "Assets/_Project/Data";
     private const string TestFolder = DataFolder + "/Test";   // 테스트 전용 카드·적 (정식 폴더와 분리)
@@ -350,6 +353,7 @@ public static class BattleUISceneBuilder
         // Phase 10-B: UI 테마 (없으면 만들고, 있으면 그대로 사용). 글자 폰트는 테마에서 꺼낸다
         // → 사용자가 테마 인스펙터에서 폰트를 바꾸면 그 폰트로 만들어진다.
         theme = GetOrCreateUITheme();
+        LinkCardArtwork();   // Phase 10-C: 곱셈 증폭 카드 그림 연결 (비어 있을 때만)
         if (theme.bodyFont != null)
         {
             regularFont = theme.bodyFont;
@@ -574,6 +578,33 @@ public static class BattleUISceneBuilder
         EditorUtility.SetDirty(asset);
         AssetDatabase.SaveAssets();
         return asset;
+    }
+
+    /// <summary>
+    /// Phase 10-C: 정식 카드 데이터에 카드 그림(artwork)을 연결한다. 이미 연결되어 있으면 건드리지 않는다.
+    /// 지금은 곱셈 증폭(MathMultiply) 1장만. 테스트 카드(Data/Test)는 연결하지 않는다.
+    /// </summary>
+    private static void LinkCardArtwork()
+    {
+        CardData card = AssetDatabase.LoadAssetAtPath<CardData>(MathMultiplyCardPath);
+        if (card == null)
+        {
+            Debug.LogWarning("[CardArt] 카드 데이터를 찾지 못했다: " + MathMultiplyCardPath);
+            return;
+        }
+        if (card.artwork != null)
+        {
+            return;   // 사용자가 넣어 둔 그림은 그대로
+        }
+        Sprite art = LoadSprite(MathMultiplyArtPath);
+        if (art == null)
+        {
+            return;
+        }
+        card.artwork = art;
+        EditorUtility.SetDirty(card);
+        AssetDatabase.SaveAssets();
+        Debug.Log("[CardArt] 카드 그림 연결: " + MathMultiplyCardPath + " ← " + ArtFolder + MathMultiplyArtPath);
     }
 
     /// <summary>Art 폴더 아래 그림을 Sprite로 불러온다. 없거나 Sprite 설정이 아니면 null (경고만)</summary>
@@ -884,11 +915,13 @@ public static class BattleUISceneBuilder
         RectTransform handArea = CreateEmpty(rootT, "HandArea", new Vector2(0.13f, 0.02f), new Vector2(0.87f, 0.39f));
         HorizontalLayoutGroup handLayout = handArea.gameObject.AddComponent<HorizontalLayoutGroup>();
         handLayout.spacing = 10;
-        handLayout.childAlignment = TextAnchor.MiddleCenter;
-        handLayout.childControlWidth = true;
-        handLayout.childControlHeight = true;
+        // Phase 10-C: 칸 크기는 BattleUI가 계산해서 직접 정한다 (2:3 유지). 레이아웃은 아래 가운데 정렬만 한다.
+        handLayout.childAlignment = TextAnchor.LowerCenter;
+        handLayout.childControlWidth = false;
+        handLayout.childControlHeight = false;
         handLayout.childForceExpandWidth = false;
-        handLayout.childForceExpandHeight = true;
+        handLayout.childForceExpandHeight = false;
+        ui.handArea = handArea;
 
         ui.cardSlots = new CardSlotUI[HandSlotCount];
         for (int i = 0; i < HandSlotCount; i++)
@@ -926,10 +959,11 @@ public static class BattleUISceneBuilder
         HorizontalLayoutGroup rewardLayout = rewardArea.gameObject.AddComponent<HorizontalLayoutGroup>();
         rewardLayout.spacing = 30;
         rewardLayout.childAlignment = TextAnchor.MiddleCenter;
-        rewardLayout.childControlWidth = true;
-        rewardLayout.childControlHeight = true;
+        // Phase 10-C: 보상 칸은 280×420(2:3) 고정 크기. 레이아웃은 가운데 정렬만 한다.
+        rewardLayout.childControlWidth = false;
+        rewardLayout.childControlHeight = false;
         rewardLayout.childForceExpandWidth = false;
-        rewardLayout.childForceExpandHeight = true;
+        rewardLayout.childForceExpandHeight = false;
 
         ui.rewardSlots = new RewardCardSlotUI[RewardSlotCount];
         for (int i = 0; i < RewardSlotCount; i++)
@@ -1036,53 +1070,50 @@ public static class BattleUISceneBuilder
 
     private static CardSlotUI CreateCardSlot(Transform parent, int index)
     {
-        RectTransform cardRect = CreatePanel(parent, "CardSlot_" + (index + 1), Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.panel, 0.95f));
-        LayoutElement layout = cardRect.gameObject.AddComponent<LayoutElement>();
-        layout.minWidth = 120;
-        layout.preferredWidth = 190;
-        AddVerticalLayout(cardRect.gameObject, 10, 6);
+        // Phase 10-C: 칸 루트 = 투명 Image(클릭 영역 = 카드 크기). 겉모습은 자식 CardFace(CardFaceUI)가 그린다.
+        // 칸 크기는 BattleUI가 손패 장수에 맞춰 SetCardWidth로 바꾼다. 처음에는 최대 크기 190×285.
+        RectTransform cardRect = CreatePanel(parent, "CardSlot_" + (index + 1), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Color(0f, 0f, 0f, 0f));
 
         CardSlotUI slot = cardRect.gameObject.AddComponent<CardSlotUI>();
-        slot.theme = theme;
-        slot.background = cardRect.GetComponent<Image>();
         slot.canvasGroup = cardRect.gameObject.AddComponent<CanvasGroup>();   // 에너지 부족 시 흐리게 (클릭은 그대로)
-        slot.keyText = CreateText(cardRect, "KeyText", "[" + (index + 1) + "]", 18, TextAlignmentOptions.Left, regularFont);
+
+        // 숫자키 표식 "[1]": 카드 바깥 위쪽 (카드와 함께 줄어들지 않는다)
+        slot.keyText = CreateText(cardRect, "KeyText", "[" + (index + 1) + "]", 18, TextAlignmentOptions.Center, regularFont);
         slot.keyText.color = theme.textSecondary;
-        slot.nameText = CreateText(cardRect, "NameText", "카드 이름", 26, TextAlignmentOptions.Center, boldFont);
-        // Phase 6-C: 수학 카드 공식 ("+2" / "×2"). 공식이 없는 일반 카드는 CardSlotUI가 이 칸을 끈다.
-        slot.formulaText = CreateText(cardRect, "FormulaText", "공식", 30, TextAlignmentOptions.Center, boldFont);
-        slot.formulaText.color = theme.arcaneGold;
-        slot.costText = CreateText(cardRect, "CostText", "비용", 22, TextAlignmentOptions.Center, regularFont);
-        slot.costText.color = theme.arcaneCyan;
-        slot.typeText = CreateText(cardRect, "TypeText", "종류 · 대상", 20, TextAlignmentOptions.Center, regularFont);
-        slot.typeText.color = theme.textSecondary;
-        slot.descriptionText = CreateText(cardRect, "DescriptionText", "효과 설명", 22, TextAlignmentOptions.Center, regularFont);
+        slot.keyText.textWrappingMode = TextWrappingModes.NoWrap;
+        RectTransform keyRect = slot.keyText.rectTransform;
+        keyRect.anchorMin = new Vector2(0.5f, 1f);
+        keyRect.anchorMax = new Vector2(0.5f, 1f);
+        keyRect.pivot = new Vector2(0.5f, 0f);
+        keyRect.anchoredPosition = new Vector2(0f, 2f);
+        keyRect.sizeDelta = new Vector2(80f, 22f);
+
+        slot.face = CreateCardFace(cardRect);
+        slot.SetCardWidth(CardFaceUI.BaseWidth);
         return slot;
     }
 
-    /// <summary>보상 카드 칸 (Phase 7-C). 손패 카드 칸과 같은 모양 + 등급 글자. 크기는 손패 칸보다 조금 크다.</summary>
+    /// <summary>보상 카드 칸 (Phase 7-C, 10-C부터 손패와 같은 CardFaceUI). 크기 280×420 고정 (손패 칸보다 크다)</summary>
     private static RewardCardSlotUI CreateRewardSlot(Transform parent, int index)
     {
-        RectTransform cardRect = CreatePanel(parent, "RewardSlot_" + (index + 1), Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.panel, 0.98f));
-        LayoutElement layout = cardRect.gameObject.AddComponent<LayoutElement>();
-        layout.minWidth = 200;
-        layout.preferredWidth = 280;
-        AddVerticalLayout(cardRect.gameObject, 14, 8);
+        RectTransform cardRect = CreatePanel(parent, "RewardSlot_" + (index + 1), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Color(0f, 0f, 0f, 0f));
+        cardRect.sizeDelta = new Vector2(RewardCardWidth, CardFaceUI.CardHeightFor(RewardCardWidth));
 
         RewardCardSlotUI slot = cardRect.gameObject.AddComponent<RewardCardSlotUI>();
         slot.slotIndex = index;
-        slot.theme = theme;
-        slot.background = cardRect.GetComponent<Image>();
-        slot.rarityText = CreateText(cardRect, "RarityText", "일반", 22, TextAlignmentOptions.Center, boldFont);
-        slot.nameText = CreateText(cardRect, "NameText", "카드 이름", 30, TextAlignmentOptions.Center, boldFont);
-        slot.formulaText = CreateText(cardRect, "FormulaText", "공식", 34, TextAlignmentOptions.Center, boldFont);
-        slot.formulaText.color = theme.arcaneGold;
-        slot.costText = CreateText(cardRect, "CostText", "비용", 24, TextAlignmentOptions.Center, regularFont);
-        slot.costText.color = theme.arcaneCyan;
-        slot.typeText = CreateText(cardRect, "TypeText", "종류 · 대상", 22, TextAlignmentOptions.Center, regularFont);
-        slot.typeText.color = theme.textSecondary;
-        slot.descriptionText = CreateText(cardRect, "DescriptionText", "효과 설명", 24, TextAlignmentOptions.Center, regularFont);
+        slot.face = CreateCardFace(cardRect);
+        slot.face.transform.localScale = Vector3.one * (RewardCardWidth / CardFaceUI.BaseWidth);
         return slot;
+    }
+
+    /// <summary>카드 겉모습 (Phase 10-C): 부모 가운데에 기준 크기 190×285로 만들고 CardFaceUI.Build로 자식을 채운다</summary>
+    private static CardFaceUI CreateCardFace(RectTransform parent)
+    {
+        RectTransform faceRect = CreateEmpty(parent, "CardFace", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+        faceRect.sizeDelta = new Vector2(CardFaceUI.BaseWidth, CardFaceUI.BaseHeight);
+        CardFaceUI face = faceRect.gameObject.AddComponent<CardFaceUI>();
+        face.Build(theme);
+        return face;
     }
 
     /// <summary>휴식 강화 후보 카드 칸 1개 (Phase 8-B): 이름 "타격 → 타격+" / 수치 "6 → 9" / 강화 후 설명. 칸 크기는 격자가 정한다</summary>

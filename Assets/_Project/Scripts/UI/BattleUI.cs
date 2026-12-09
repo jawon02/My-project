@@ -41,6 +41,15 @@ public class BattleUI : MonoBehaviour
     [Header("아래: 손패 (최대 10장)")]
     public CardSlotUI[] cardSlots;
 
+    [Header("손패 자동 축소 (Phase 10-C) — 보이는 카드 수가 바뀔 때만 다시 계산")]
+    public RectTransform handArea;               // 손패 영역 (이 영역의 실제 폭으로 카드 크기를 정한다)
+    public float handCardMaxWidth = 190f;        // 카드가 적을 때의 최대 폭
+    public float handKeyMarkerHeight = 24f;      // 카드 위 숫자키 표식 "[1]" 자리
+    public float handReservedTopHeight = 52f;    // 카드 위에 비워 둘 높이 (10-E 계산 띠 44 + 여백 8)
+
+    private int lastHandCount = -1;              // 마지막으로 크기를 계산한 카드 수
+    private Vector2 lastHandAreaSize = Vector2.zero;   // 마지막으로 계산할 때의 영역 크기 (해상도가 바뀌면 다시 계산)
+
     [Header("왼쪽 아래: 더미")]
     public TMP_Text drawPileText;
     public TMP_Text discardPileText;
@@ -440,6 +449,9 @@ public class BattleUI : MonoBehaviour
         {
             return;
         }
+        int visibleCount = (cards != null) ? Mathf.Min(cards.hand.Count, cardSlots.Length) : 0;
+        UpdateHandCardSize(visibleCount);
+
         for (int i = 0; i < cardSlots.Length; i++)
         {
             CardSlotUI slot = cardSlots[i];
@@ -458,6 +470,50 @@ public class BattleUI : MonoBehaviour
                 slot.Hide();   // 손패가 없는 칸은 숨긴다
             }
         }
+    }
+
+    /// <summary>
+    /// 손패 카드 크기 (Phase 10-C). 보이는 카드 수나 손패 영역 크기가 바뀌었을 때만 계산한다 (매 프레임 계산하지 않는다).
+    /// 폭 = CardFaceUI.CalcHandCardWidth(장수, 영역 폭, 간격, 최대 폭, 최대 높이) → 모든 칸에 같은 폭을 넣는다.
+    /// 영역 크기는 Canvas Scaler가 적용된 뒤의 캔버스 단위 값이다.
+    /// </summary>
+    private void UpdateHandCardSize(int count)
+    {
+        if (handArea == null)
+        {
+            return;
+        }
+        Vector2 areaSize = handArea.rect.size;
+        if (areaSize.x <= 0f || areaSize.y <= 0f)
+        {
+            return;   // 첫 프레임처럼 영역 크기가 아직 없으면 다음 프레임에 다시 시도
+        }
+        if (count == lastHandCount && areaSize == lastHandAreaSize)
+        {
+            return;
+        }
+        lastHandCount = count;
+        lastHandAreaSize = areaSize;
+
+        float spacing = 0f;
+        float areaWidth = areaSize.x;
+        HorizontalLayoutGroup layout = handArea.GetComponent<HorizontalLayoutGroup>();
+        if (layout != null)
+        {
+            spacing = layout.spacing;
+            areaWidth -= layout.padding.horizontal;
+        }
+        float maxHeight = areaSize.y - handKeyMarkerHeight - handReservedTopHeight;
+        float width = CardFaceUI.CalcHandCardWidth(count, areaWidth, spacing, handCardMaxWidth, maxHeight);
+
+        foreach (CardSlotUI slot in cardSlots)
+        {
+            if (slot != null)
+            {
+                slot.SetCardWidth(width);
+            }
+        }
+        LayoutRebuilder.MarkLayoutForRebuild(handArea);   // 칸 크기가 바뀌었으니 가운데 정렬을 다시 한다
     }
 
     private void UpdatePiles(CardManager cards)
