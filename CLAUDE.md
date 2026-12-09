@@ -40,7 +40,7 @@
 - `Library/`, `Temp/`, `ProjectSettings/`, `Packages/` 는 건드리지 않는다.
 - `.idea/` 폴더와 `.vscode/` 폴더는 건드리지 않는다.
 - 사용자 요청 없이 git commit / push 하지 않는다.
-- 폰트 에셋(`Assets/_Project/Fonts/NotoSansKR-Regular SDF.asset`, `NotoSansKR-Bold SDF.asset`)은 평소 커밋에서 제외하고 되돌리지도 않는다. (Dynamic 폰트라 Play할 때마다 자동으로 바뀜) 사용자가 "폰트 커밋해"라고 할 때만 별도 커밋으로 커밋·푸시한다.
+- 폰트 에셋(`Assets/_Project/Fonts/NotoSansKR-Regular SDF.asset`, `NotoSansKR-Bold SDF.asset`, `NotoSerifKR-Bold SDF.asset`)은 평소 커밋에서 제외하고 되돌리지도 않는다. (Dynamic 폰트라 Play할 때마다 자동으로 바뀜) 사용자가 "폰트 커밋해"라고 할 때만 별도 커밋으로 커밋·푸시한다.
 
 ## 테스트
 - Claude는 Unity를 직접 실행할 수 없다. 테스트는 사용자가 Unity에서 컴포넌트 우클릭 → `Run Auto Test` 로 실행한다.
