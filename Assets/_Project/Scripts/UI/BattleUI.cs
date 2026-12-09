@@ -34,6 +34,11 @@ public class BattleUI : MonoBehaviour
     public TMP_Text playerBlockText;      // "방어도 0"
     public TMP_Text playerEnergyText;     // "에너지 3 / 3"
     public TMP_Text playerEffectsText;    // 상태 효과 목록
+    public RectTransform playerHpBarFill; // (Phase 10-E) HP 막대 채움. anchorMax.x = 현재 / 최대
+
+    [Header("손패 위: 마지막 공격 계산 띠 (Phase 10-E) — 값이 없으면 숨긴다")]
+    public GameObject lastCalcBand;       // 띠 전체 (잉크 바탕 + 금색 선)
+    public TMP_Text lastCalcText;         // "(6 + 2) × 2 = 16"
 
     [Header("가운데~오른쪽: 적 칸 (왼쪽부터 1번, 칸 번호 = Enemies 리스트 칸 번호)")]
     public EnemySlotUI[] enemySlots;
@@ -79,6 +84,7 @@ public class BattleUI : MonoBehaviour
     public Button restHealButton;         // 클릭 → RunManager.RestHeal() (마우스만)
     public TMP_Text restHealButtonLabel;  // "체력 회복 +21"
     public Button restUpgradeButton;      // 클릭 → 강화 화면으로 (강화할 카드가 없으면 비활성)
+    public TMP_Text restUpgradeButtonLabel;   // (Phase 10-E) "카드 강화" 글자. 활성 = 금색 / 비활성 = 흐린 색
     public Button restBackButton;         // 클릭 → 첫 화면으로
     public TMP_Text restHpText;           // "체력 49/70"
     public RestCardSlotUI[] restSlots;    // 강화 후보 카드 칸
@@ -194,6 +200,7 @@ public class BattleUI : MonoBehaviour
 
         UpdateLog();
         UpdatePlayer();
+        ShowLastCalc(lastCalcBand, lastCalcText, combat.player.lastAttackFormulaText);   // (Phase 10-E)
         UpdateEnemies();
         UpdateHand(cards);
         UpdatePiles(cards);
@@ -333,6 +340,10 @@ public class BattleUI : MonoBehaviour
             {
                 restUpgradeButton.interactable = canUpgrade;
             }
+            // (Phase 10-E) 버튼 글자색: 회복 = recovery / 강화 = arcaneGold / 비활성 = textDim
+            UITheme t = UITheme.Resolve(theme);
+            SetButtonLabelColor(restHealButton, restHealButtonLabel, t.recovery, t.textDim);
+            SetButtonLabelColor(restUpgradeButton, restUpgradeButtonLabel, t.arcaneGold, t.textDim);
             Combatant c = combat.player.combatant;
             SetText(restHpText, "체력 " + c.currentHp + "/" + c.maxHp);
             return;
@@ -408,6 +419,7 @@ public class BattleUI : MonoBehaviour
 
         SetText(turnText, "턴 " + combat.turnCount + " · " + StateToText(combat.state));
         SetText(playerHpText, "HP " + c.currentHp + " / " + c.maxHp);
+        ApplyHpBar(playerHpBarFill, c.currentHp, c.maxHp);   // (Phase 10-E) 글자 아래 HP 막대
         SetText(playerBlockText, "방어도 " + c.block);
         SetText(playerEnergyText, "에너지 " + player.energy + " / " + player.maxEnergy);
         SetText(playerEffectsText, "상태 효과\n" + EffectsToText(c.statusEffects));
@@ -530,6 +542,58 @@ public class BattleUI : MonoBehaviour
     // ---------------------------------------------------------------
     // 도우미 함수 (표시용 글자 만들기만 한다. 계산은 하지 않는다)
     // ---------------------------------------------------------------
+
+    /// <summary>
+    /// HP 막대 채움 갱신 (Phase 10-E). 비율은 적 칸과 같은 EnemySlotUI.CalcHpRatio. 값이 바뀔 때만 대입한다.
+    /// 막대가 비어 있으면(null) 아무것도 하지 않는다.
+    /// </summary>
+    public static void ApplyHpBar(RectTransform fill, int current, int max)
+    {
+        if (fill == null)
+        {
+            return;
+        }
+        float ratio = EnemySlotUI.CalcHpRatio(current, max);
+        if (!Mathf.Approximately(fill.anchorMax.x, ratio))
+        {
+            fill.anchorMax = new Vector2(ratio, 1f);
+        }
+    }
+
+    /// <summary>
+    /// 마지막 공격 계산 띠 (Phase 10-E). 글이 비어 있으면 띠를 숨기고, 있으면 보여 주며 글자를 넣는다.
+    /// 계산하지 않고 PlayerController.lastAttackFormulaText를 그대로 보여 준다.
+    /// </summary>
+    public static void ShowLastCalc(GameObject band, TMP_Text text, string formula)
+    {
+        if (band == null)
+        {
+            return;
+        }
+        bool show = !string.IsNullOrEmpty(formula);
+        if (band.activeSelf != show)
+        {
+            band.SetActive(show);
+        }
+        if (show)
+        {
+            SetText(text, formula);
+        }
+    }
+
+    /// <summary>버튼 글자색: 눌 수 있으면 강조색, 비활성이면 흐린 색 (같은 색이면 건너뛴다)</summary>
+    private static void SetButtonLabelColor(Button button, TMP_Text label, Color normal, Color disabled)
+    {
+        if (button == null || label == null)
+        {
+            return;
+        }
+        Color color = button.interactable ? normal : disabled;
+        if (label.color != color)
+        {
+            label.color = color;
+        }
+    }
 
     /// <summary>상태 효과 목록을 한 줄에 하나씩. 예: "공격력 증가 +2 (2턴)". 없으면 "없음"</summary>
     public static string EffectsToText(List<StatusEffect> effects)

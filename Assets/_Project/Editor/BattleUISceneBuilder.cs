@@ -923,6 +923,15 @@ public static class BattleUISceneBuilder
         CreateText(playerPanel, "PlayerTitle", "플레이어", 34, TextAlignmentOptions.Left, titleFont);
         ui.playerHpText = CreateText(playerPanel, "HpText", "HP", 30, TextAlignmentOptions.Left, boldFont);
         ui.playerHpText.color = theme.hp;
+        // Phase 10-E (P4): HP 글자 아래 막대 한 줄 (적 칸과 같은 방식: 어두운 바탕 + hp색 채움, 스프라이트 없음)
+        RectTransform playerHpBar = CreatePanel(playerPanel, "HpBar", Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.background, 1f));
+        playerHpBar.GetComponent<Image>().raycastTarget = false;
+        LayoutElement playerHpBarLayout = playerHpBar.gameObject.AddComponent<LayoutElement>();
+        playerHpBarLayout.minHeight = 16;
+        playerHpBarLayout.preferredHeight = 16;
+        RectTransform playerHpFill = CreatePanel(playerHpBar, "Fill", Vector2.zero, Vector2.one, theme.hp);   // anchorMax.x = 비율 (BattleUI가 갱신)
+        playerHpFill.GetComponent<Image>().raycastTarget = false;
+        ui.playerHpBarFill = playerHpFill;
         ui.playerBlockText = CreateText(playerPanel, "BlockText", "방어도", 28, TextAlignmentOptions.Left, regularFont);
         ui.playerBlockText.color = theme.defense;
         ui.playerEnergyText = CreateText(playerPanel, "EnergyText", "에너지", 28, TextAlignmentOptions.Left, regularFont);
@@ -968,6 +977,39 @@ public static class BattleUISceneBuilder
             ui.cardSlots[i].combat = combat;   // Phase 5-B: 클릭 → combat.InputPlayCard(칸 번호)
             ui.cardSlots[i].slotIndex = i;
         }
+
+        // --- 손패 위: 마지막 공격 계산 띠 (Phase 10-E, Q1) ---
+        // HandArea의 레이아웃 자식이 아니라 루트 자식. HandArea 위쪽 끝(y 0.39)에 맞춰 손패가 비워 둔 위쪽 52px 중 44px를 쓴다.
+        // 클릭을 막지 않고(raycast 끔), 값이 없으면 BattleUI가 숨긴다. 처음에는 꺼 둔다.
+        RectTransform calcBand = CreatePanel(rootT, "LastCalcBand", new Vector2(0.5f, 0.39f), new Vector2(0.5f, 0.39f), UITheme.WithAlpha(theme.background, 0.92f));
+        calcBand.pivot = new Vector2(0.5f, 1f);
+        calcBand.sizeDelta = new Vector2(760, 44);
+        calcBand.anchoredPosition = Vector2.zero;
+        calcBand.GetComponent<Image>().raycastTarget = false;
+        CreateCalcBandLine(calcBand, "TopLine", 1f);
+        CreateCalcBandLine(calcBand, "BottomLine", 0f);
+
+        TextMeshProUGUI calcLabel = CreateText(calcBand, "Label", "마지막 계산", 18, TextAlignmentOptions.Left, regularFont);
+        calcLabel.color = theme.textSecondary;
+        calcLabel.textWrappingMode = TextWrappingModes.NoWrap;
+        calcLabel.rectTransform.anchorMin = new Vector2(0f, 0f);
+        calcLabel.rectTransform.anchorMax = new Vector2(0f, 1f);
+        calcLabel.rectTransform.pivot = new Vector2(0f, 0.5f);
+        calcLabel.rectTransform.sizeDelta = new Vector2(150, 0);
+        calcLabel.rectTransform.anchoredPosition = new Vector2(16, 0);
+
+        TextMeshProUGUI calcText = CreateText(calcBand, "FormulaText", "", 28, TextAlignmentOptions.Center, boldFont);
+        calcText.color = theme.arcaneGold;
+        calcText.textWrappingMode = TextWrappingModes.NoWrap;
+        calcText.enableAutoSizing = true;   // 긴 공식은 18까지 줄어든다
+        calcText.fontSizeMin = 18;
+        calcText.fontSizeMax = 28;
+        Stretch(calcText.rectTransform, 0, 2);
+        calcText.rectTransform.offsetMin = new Vector2(170, 2);    // 왼쪽 "마지막 계산" 자리를 피하고, 좌우 같은 여백이라 가운데 정렬 유지
+        calcText.rectTransform.offsetMax = new Vector2(-170, -2);
+        ui.lastCalcBand = calcBand.gameObject;
+        ui.lastCalcText = calcText;
+        calcBand.gameObject.SetActive(false);
 
         // --- 왼쪽 아래: 뽑기 / 버림 더미 ---
         // Phase 10-D (Docs/16 Q6): 바탕 알파 1.0 (불투명)
@@ -1033,7 +1075,10 @@ public static class BattleUISceneBuilder
         ui.restHpText = CreateText(restChoice, "RestHpText", "체력 0/0", 32, TextAlignmentOptions.Center, regularFont);
         ui.restHealButton = CreateButton(restChoice, "RestHealButton", "체력 회복 +0", 34);   // 클릭 연결은 BattleUI.Start()가 한다
         ui.restHealButtonLabel = ui.restHealButton.GetComponentInChildren<TMP_Text>();
+        ui.restHealButtonLabel.color = theme.recovery;   // Phase 10-E: 회복 = recovery 색 (비활성 색은 BattleUI가 바꾼다)
         ui.restUpgradeButton = CreateButton(restChoice, "RestUpgradeButton", "카드 강화", 34);
+        ui.restUpgradeButtonLabel = ui.restUpgradeButton.GetComponentInChildren<TMP_Text>();
+        ui.restUpgradeButtonLabel.color = theme.arcaneGold;   // Phase 10-E: 강화 = 금색
         ui.restChoiceView = restChoice.gameObject;
 
         // 강화 화면: 제목 / 카드 칸(5열 격자) / 뒤로 버튼. 처음에는 꺼 둔다
@@ -1177,7 +1222,7 @@ public static class BattleUISceneBuilder
         slot.background = cardRect.GetComponent<Image>();
         slot.nameText = CreateText(cardRect, "NameText", "카드 → 카드+", 24, TextAlignmentOptions.Center, boldFont);
         slot.changeText = CreateText(cardRect, "ChangeText", "0 → 0", 30, TextAlignmentOptions.Center, boldFont);
-        slot.changeText.color = theme.arcaneGold;
+        slot.changeText.color = theme.text;   // Phase 10-E: 강화 전 수치 = 기본 글자색, 강화 후 수치만 금색 (RestCardSlotUI가 rich text로)
         slot.descriptionText = CreateText(cardRect, "DescriptionText", "강화 후 설명", 20, TextAlignmentOptions.Center, regularFont);
         return slot;
     }
@@ -1216,6 +1261,16 @@ public static class BattleUISceneBuilder
         Image image = rect.gameObject.AddComponent<Image>();
         image.color = color;
         return rect;
+    }
+
+    /// <summary>계산 띠의 금색 가로선 (Phase 10-E). anchorY 1 = 위쪽, 0 = 아래쪽. 두께 2</summary>
+    private static void CreateCalcBandLine(RectTransform band, string name, float anchorY)
+    {
+        RectTransform line = CreatePanel(band, name, new Vector2(0f, anchorY), new Vector2(1f, anchorY), theme.arcaneGold);
+        line.pivot = new Vector2(0.5f, anchorY);
+        line.sizeDelta = new Vector2(0, 2);
+        line.anchoredPosition = Vector2.zero;
+        line.GetComponent<Image>().raycastTarget = false;
     }
 
     /// <summary>빈 RectTransform 오브젝트</summary>

@@ -85,6 +85,36 @@ public static class CardDescription
         return " ((" + inner + ") × " + multiplier + ")";
     }
 
+    /// <summary>
+    /// 마지막 공격 계산 띠 글 (Phase 10-E, Q1). result는 실제 공격이 계산한 값을 그대로 받는다 (여기서 다시 계산하지 않는다).
+    /// - 보정 + 배수: "(6 + 2) × 2 = 16" / "(6 - 2) × 2 = 8" / 0으로 잘린 경우 "(3 - 5) × 2 = 0"
+    /// - 배수만: "6 × 2 = 12" / 보정만: "6 + 2 = 8", "6 - 2 = 4" / 둘 다 없음: "6"
+    /// </summary>
+    public static string GetCalcResultText(int baseValue, int modifier, int multiplier, int result)
+    {
+        bool hasModifier = modifier != 0;
+        bool hasMultiplier = multiplier != 1;
+        if (!hasModifier && !hasMultiplier)
+        {
+            return result.ToString();
+        }
+        // 덧셈 부분: "6 + 2" / "6 - 2" / 보정이 없으면 "6"
+        string sum = baseValue.ToString();
+        if (hasModifier)
+        {
+            sum += (modifier > 0) ? " + " + modifier : " - " + (-modifier);
+        }
+        if (!hasMultiplier)
+        {
+            return sum + " = " + result;
+        }
+        if (hasModifier)
+        {
+            sum = "(" + sum + ")";
+        }
+        return sum + " × " + multiplier + " = " + result;
+    }
+
     /// <summary>보정 괄호 글. 보정 0 = "" / 2 = " (기본 6 + 보정 2)" / -2 = " (기본 6 - 보정 2)"</summary>
     private static string ModifierText(int baseValue, int modifier)
     {

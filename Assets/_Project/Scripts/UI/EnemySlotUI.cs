@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -55,8 +56,9 @@ public class EnemySlotUI : MonoBehaviour, IPointerClickHandler
     private const float HpTop = 248f, HpHeight = 28f, HpPadding = 24f;
     private const float NameTop = 282f, NameHeight = 34f;
     private const float BlockTop = 320f, BlockHeight = 28f, BlockIconSize = 28f;
-    private const float EffectsTop = 350f, EffectsHeight = 40f;
-    private const float PreviewTop = 392f, PreviewHeight = 24f;
+    // Phase 10-E: 상태 효과 칸 40 → 46 (효과 3개가 14pt 2줄로 들어가게), 예고 보조 글자는 그만큼 아래로 (396~418)
+    private const float EffectsTop = 350f, EffectsHeight = 46f;
+    private const float PreviewTop = 396f, PreviewHeight = 22f;
     private const float SidePadding = 12f;
 
     // 글자 크기 (이름 > 숫자. Q8)
@@ -65,6 +67,19 @@ public class EnemySlotUI : MonoBehaviour, IPointerClickHandler
     private const float NumberSize = 20f;
     private const float TitleSize = 28f;
     private const float BlockTextSize = 24f;
+
+    /// <summary>
+    /// 적 칸 상태 효과 한 덩어리 글 (Phase 10-E). 효과가 없으면 "".
+    /// BattleUI.EffectsToText(한 줄에 하나)의 줄바꿈을 " · "로 바꾸기만 한다 (표시 전용).
+    /// </summary>
+    public static string EffectsLine(List<StatusEffect> effects)
+    {
+        if (effects == null || effects.Count == 0)
+        {
+            return "";
+        }
+        return BattleUI.EffectsToText(effects).Replace("\n", " · ");
+    }
 
     /// <summary>HP 막대 비율 = 현재 / 최대, 0~1로 자른다. 최대가 0 이하면 0 (0으로 나누지 않음)</summary>
     public static float CalcHpRatio(int current, int max)
@@ -185,10 +200,11 @@ public class EnemySlotUI : MonoBehaviour, IPointerClickHandler
         SetPreferredSize(blockIcon.gameObject, BlockIconSize, BlockIconSize);
         blockText = CreateText(blockRow, "BlockText", bold, BlockTextSize, TextAlignmentOptions.Left, t.defense);
 
-        // ⑥ 상태 효과 (기존 글자 그대로) / ⑦ 예고 보조 글자
-        effectsText = CreateText(contentRect, "EffectsText", body, 20f, TextAlignmentOptions.Top, t.textSecondary);
+        // ⑥ 상태 효과 (Phase 10-E: 머리글 없이 " · "로 이은 한 덩어리) / ⑦ 예고 보조 글자
+        effectsText = CreateText(contentRect, "EffectsText", body, 18f, TextAlignmentOptions.Top, t.textSecondary);
         PlaceTopStretch(effectsText.rectTransform, SidePadding, EffectsTop, EffectsHeight);
-        SetAutoSize(effectsText, 14f, 20f, true);
+        SetAutoSize(effectsText, 12f, 18f, true);
+        effectsText.overflowMode = TextOverflowModes.Overflow;   // 말줄임(…) 금지: 줄바꿈 + 자동 축소, 그래도 넘치면 자르지 않고 그린다
 
         intentText = CreateText(contentRect, "IntentText", body, 18f, TextAlignmentOptions.Center, t.arcaneGold);
         PlaceTopStretch(intentText.rectTransform, SidePadding, PreviewTop, PreviewHeight);
@@ -252,7 +268,13 @@ public class EnemySlotUI : MonoBehaviour, IPointerClickHandler
             BattleUI.SetText(blockText, c.block.ToString());
         }
 
-        BattleUI.SetText(effectsText, "상태 효과\n" + BattleUI.EffectsToText(c.statusEffects));
+        // 상태 효과: 없으면 숨김 (방어도 0일 때 숨기는 것과 같은 방식), 있으면 "공격력 증가 +2 (2턴) · ..."
+        bool hasEffects = c.statusEffects != null && c.statusEffects.Count > 0;
+        SetActive(effectsText, hasEffects);
+        if (hasEffects)
+        {
+            BattleUI.SetText(effectsText, EffectsLine(c.statusEffects));
+        }
         BattleUI.SetText(intentText, "다음 행동: " + enemy.nextActionPreview);   // 로직이 보정까지 반영해 만든 예고 문구
 
         ShowIntent(enemy, t);

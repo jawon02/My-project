@@ -40,7 +40,8 @@ public class RestCardSlotUI : MonoBehaviour, IPointerClickHandler
         {
             gameObject.SetActive(true);
         }
-        Color backgroundColor = UITheme.WithAlpha(UITheme.Resolve(theme).panel, backgroundAlpha);
+        UITheme t = UITheme.Resolve(theme);
+        Color backgroundColor = UITheme.WithAlpha(t.panel, backgroundAlpha);
         if (background != null && background.color != backgroundColor)
         {
             background.color = backgroundColor;
@@ -55,8 +56,17 @@ public class RestCardSlotUI : MonoBehaviour, IPointerClickHandler
         }
 
         BattleUI.SetText(nameText, card.Name + " → " + previewCard.Name);
-        BattleUI.SetText(changeText, card.Value + " → " + previewCard.Value);
+        BattleUI.SetText(changeText, FormatChange(card.Value, previewCard.Value, t.arcaneGold));   // (Phase 10-E) 강화 후 수치만 금색
         BattleUI.SetText(descriptionText, CardDescription.Get(previewCard));   // 강화 후 기본 수치 설명 (버프 보정 없음)
+    }
+
+    /// <summary>
+    /// 수치 변화 글 (Phase 10-E). 예: "6 → &lt;color=#D4A84B&gt;9&lt;/color&gt;" — 태그를 빼면 "6 → 9" 그대로.
+    /// 강화 후 수치만 highlight 색(rich text)으로 칠한다. 계산은 하지 않는다.
+    /// </summary>
+    public static string FormatChange(int before, int after, Color highlight)
+    {
+        return before + " → <color=#" + ColorUtility.ToHtmlStringRGB(highlight) + ">" + after + "</color>";
     }
 
     /// <summary>후보가 없는 칸은 숨긴다. (꺼진 오브젝트는 클릭을 받지 않는다)</summary>

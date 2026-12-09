@@ -20,6 +20,13 @@ public class PlayerController : MonoBehaviour
     public Combatant combatant = new Combatant();   // 체력, 방어도
     public int energy = 0;                          // 현재 에너지
 
+    /// <summary>
+    /// 마지막 공격 계산 글 (Phase 10-E, Q1). 예: "(6 + 2) × 2 = 16". 화면 계산 띠가 읽기만 한다.
+    /// 공격 카드의 실제 피해 계산 직후 그 값으로 만든다 (재계산 없음, 적 방어도 적용 전 값).
+    /// 전투 시작 시 "" 로 초기화. 공격이 아닌 카드는 이 값을 바꾸지 않는다.
+    /// </summary>
+    public string lastAttackFormulaText { get; private set; } = "";
+
     /// <summary>플레이어가 죽었는지 (체력 0 이하)</summary>
     public bool IsDead
     {
@@ -51,6 +58,7 @@ public class PlayerController : MonoBehaviour
         combatant.ResetBlock();
         combatant.ClearStatusEffects();   // 이전 전투의 효과가 남아 있지 않게 (안전장치)
         energy = 0;
+        lastAttackFormulaText = "";       // (Phase 10-E) 새 전투에는 마지막 계산이 없다 → 계산 띠 숨김
     }
 
     /// <summary>
@@ -226,6 +234,9 @@ public class PlayerController : MonoBehaviour
                     // 최종 피해 = Max(0, (카드 피해 + 공격력 보정 + 덧셈 보정) × 공격 배수). 대상마다 따로 계산한다. (Phase 6-B)
                     // 카드 설명(CardDescription)도 같은 함수를 쓰므로 설명 숫자와 실제 피해가 항상 같다.
                     int damage = combatant.GetFinalCardAttack(card.Value);   // 강화된 카드면 강화 수치가 기본값
+                    // (Phase 10-E) 방금 계산한 damage를 그대로 글로 남긴다 (방어도 적용 전. 여러 대상이면 마지막 대상 값)
+                    lastAttackFormulaText = CardDescription.GetCalcResultText(card.Value, combatant.GetCardAttackModifier(),
+                                                                              combatant.GetAttackMultiplier(), damage);
                     int hpLost = target.TakeDamage(damage);
                     Debug.Log("[Player] 공격 " + damage + AttackBonusText(card.Value, damage) + " → " + TargetName(target)
                               + " 체력 -" + hpLost + " (남은 체력 " + target.currentHp + ", 남은 방어도 " + target.block + ")");
