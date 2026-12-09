@@ -74,6 +74,8 @@ public static class BattleUISceneBuilder
     private const string MathMultiplyArtPath = "/Cards/Art/Card_MathMultiply.png";          // Art 폴더 아래 경로
     private const float RewardCardWidth = 280f;                                             // Phase 10-C: 보상 카드 폭 (높이 = 폭 × 1.5)
     private const string EnemyFolder = "Assets/_Project/Data/Enemies";
+    private const string SlimePortraitPath = "/Enemies/Enemy_Slime.png";                    // Phase 10-D: 슬라임 그림 (Art 폴더 아래 경로)
+    private const float EnemySlotMinWidth = 240f;                                           // Phase 10-D: 적이 많을 때 줄어드는 최소 폭
     private const string DataFolder = "Assets/_Project/Data";
     private const string TestFolder = DataFolder + "/Test";   // 테스트 전용 카드·적 (정식 폴더와 분리)
 
@@ -354,6 +356,7 @@ public static class BattleUISceneBuilder
         // → 사용자가 테마 인스펙터에서 폰트를 바꾸면 그 폰트로 만들어진다.
         theme = GetOrCreateUITheme();
         LinkCardArtwork();   // Phase 10-C: 곱셈 증폭 카드 그림 연결 (비어 있을 때만)
+        LinkEnemyPortrait(); // Phase 10-D: 슬라임 그림 연결 (정식·테스트 슬라임, 비어 있을 때만)
         if (theme.bodyFont != null)
         {
             regularFont = theme.bodyFont;
@@ -605,6 +608,37 @@ public static class BattleUISceneBuilder
         EditorUtility.SetDirty(card);
         AssetDatabase.SaveAssets();
         Debug.Log("[CardArt] 카드 그림 연결: " + MathMultiplyCardPath + " ← " + ArtFolder + MathMultiplyArtPath);
+    }
+
+    /// <summary>
+    /// Phase 10-D: 정식 슬라임(Data/Enemies/Slime)과 테스트 슬라임(Data/Test/Test_RunSlime, Docs/16 Q7)의
+    /// portrait가 비어 있을 때만 슬라임 그림을 연결한다. 다른 테스트 적은 연결하지 않는다 (그림 없음 = 마법진 표시).
+    /// 에셋 파일이 아직 없으면 조용히 건너뛴다. (Test_RunSlime은 MainRun_Test 메뉴가 처음 만들 때 정식 슬라임을 복사한다)
+    /// </summary>
+    private static void LinkEnemyPortrait()
+    {
+        string[] enemyPaths = { EnemyFolder + "/Slime.asset", TestFolder + "/Test_RunSlime.asset" };
+        Sprite art = null;
+        foreach (string path in enemyPaths)
+        {
+            EnemyData enemy = AssetDatabase.LoadAssetAtPath<EnemyData>(path);
+            if (enemy == null || enemy.portrait != null)
+            {
+                continue;   // 없는 에셋이거나, 사용자가 넣어 둔 그림은 그대로
+            }
+            if (art == null)
+            {
+                art = LoadSprite(SlimePortraitPath);
+                if (art == null)
+                {
+                    return;
+                }
+            }
+            enemy.portrait = art;
+            EditorUtility.SetDirty(enemy);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[EnemyArt] 적 그림 연결: " + path + " ← " + ArtFolder + SlimePortraitPath);
+        }
     }
 
     /// <summary>Art 폴더 아래 그림을 Sprite로 불러온다. 없거나 Sprite 설정이 아니면 null (경고만)</summary>
@@ -861,8 +895,10 @@ public static class BattleUISceneBuilder
         Transform rootT = canvasObj.transform;
 
         // Phase 10-B: 색은 모두 테마에서 꺼낸다. 투명도(알파)는 지금까지 값 그대로 (배치·크기 변경 없음)
-        // 전체 배경
-        CreatePanel(rootT, "Background", new Vector2(0f, 0f), new Vector2(1f, 1f), UITheme.WithAlpha(theme.background, 1f));
+        // 전체 배경 (단색). Phase 10-D: 클릭을 받지 않게 하고, 테마에 전투 배경 그림이 있으면 그 위에 깐다
+        RectTransform backgroundPanel = CreatePanel(rootT, "Background", new Vector2(0f, 0f), new Vector2(1f, 1f), UITheme.WithAlpha(theme.background, 1f));
+        backgroundPanel.GetComponent<Image>().raycastTarget = false;
+        CreateBattleBackground(backgroundPanel);
 
         // --- 상단: 전투 로그 5줄 ---
         RectTransform logPanel = CreatePanel(rootT, "LogPanel", new Vector2(0.01f, 0.83f), new Vector2(0.99f, 0.99f), UITheme.WithAlpha(theme.background, 0.55f));
@@ -894,6 +930,8 @@ public static class BattleUISceneBuilder
         ui.playerEffectsText.color = theme.textSecondary;
 
         // --- 가운데~오른쪽: 적 칸 (Enemies 리스트 수만큼, 왼쪽부터 1번) ---
+        // Phase 10-D: 영역(1920×1080 기준 1440 × 432)은 그대로. 칸은 고정 크기 300 × 420으로 가운데 정렬
+        // (2마리 630 / 3마리 930 / 4마리 1230. 5마리 이상은 칸 폭이 최소 240까지 줄어든다)
         RectTransform enemyArea = CreateEmpty(rootT, "EnemyArea", new Vector2(0.24f, 0.41f), new Vector2(0.99f, 0.81f));
         HorizontalLayoutGroup enemyLayout = enemyArea.gameObject.AddComponent<HorizontalLayoutGroup>();
         enemyLayout.spacing = 30;
@@ -901,7 +939,7 @@ public static class BattleUISceneBuilder
         enemyLayout.childControlWidth = true;
         enemyLayout.childControlHeight = true;
         enemyLayout.childForceExpandWidth = false;
-        enemyLayout.childForceExpandHeight = true;
+        enemyLayout.childForceExpandHeight = false;
 
         ui.enemySlots = new EnemySlotUI[combat.enemies.Count];
         for (int i = 0; i < combat.enemies.Count; i++)
@@ -932,7 +970,8 @@ public static class BattleUISceneBuilder
         }
 
         // --- 왼쪽 아래: 뽑기 / 버림 더미 ---
-        RectTransform pilePanel = CreatePanel(rootT, "PilePanel", new Vector2(0.01f, 0.02f), new Vector2(0.12f, 0.39f), UITheme.WithAlpha(theme.surface, 0.95f));
+        // Phase 10-D (Docs/16 Q6): 바탕 알파 1.0 (불투명)
+        RectTransform pilePanel = CreatePanel(rootT, "PilePanel", new Vector2(0.01f, 0.02f), new Vector2(0.12f, 0.39f), UITheme.WithAlpha(theme.surface, 1f));
         AddVerticalLayout(pilePanel.gameObject, 14, 20);
         ui.drawPileText = CreateText(pilePanel, "DrawPileText", "뽑기 더미", 28, TextAlignmentOptions.Center, regularFont);
         ui.discardPileText = CreateText(pilePanel, "DiscardPileText", "버림 더미", 28, TextAlignmentOptions.Center, regularFont);
@@ -940,7 +979,8 @@ public static class BattleUISceneBuilder
         ui.deckCountText.color = theme.arcaneCyan;
 
         // --- 오른쪽 아래: 에너지 + 턴 종료 버튼 ---
-        RectTransform energyPanel = CreatePanel(rootT, "EnergyPanel", new Vector2(0.88f, 0.02f), new Vector2(0.99f, 0.39f), UITheme.WithAlpha(theme.surface, 0.95f));
+        // Phase 10-D (Docs/16 Q6): 바탕 알파 1.0 → 배경 오른쪽 아래 워터마크(1920×1080 기준 x 1700~1790, y 930~1000)를 완전히 가린다
+        RectTransform energyPanel = CreatePanel(rootT, "EnergyPanel", new Vector2(0.88f, 0.02f), new Vector2(0.99f, 0.39f), UITheme.WithAlpha(theme.surface, 1f));
         AddVerticalLayout(energyPanel.gameObject, 14, 20);
         ui.energyText = CreateText(energyPanel, "EnergyText", "에너지", 34, TextAlignmentOptions.Center, boldFont);
         ui.endTurnButton = CreateButton(energyPanel, "EndTurnButton", "턴 종료", 30, titleFont);   // 클릭 연결은 BattleUI.Start()가 한다
@@ -1040,31 +1080,41 @@ public static class BattleUISceneBuilder
         return canvasObj;
     }
 
+    /// <summary>
+    /// Phase 10-D: 전투 배경 그림 (theme.battleBackground). 원본 색 그대로(흰색), 클릭을 받지 않는다.
+    /// AspectRatioFitter(Envelope Parent)로 그림 비율(16:9)을 유지한 채 화면을 덮는다 → 찌그러지지 않고 넘치는 부분만 잘린다.
+    /// 그림이 없으면 아무것도 만들지 않는다 (지금처럼 단색 배경).
+    /// </summary>
+    private static void CreateBattleBackground(RectTransform backgroundPanel)
+    {
+        Sprite sprite = theme.battleBackground;
+        if (sprite == null)
+        {
+            return;
+        }
+        RectTransform rect = CreateEmpty(backgroundPanel, "BattleBackground", Vector2.zero, Vector2.one);
+        Image image = rect.gameObject.AddComponent<Image>();
+        image.sprite = sprite;
+        image.color = Color.white;
+        image.raycastTarget = false;
+
+        AspectRatioFitter fitter = rect.gameObject.AddComponent<AspectRatioFitter>();
+        fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        fitter.aspectRatio = (sprite.rect.height > 0f) ? sprite.rect.width / sprite.rect.height : 16f / 9f;
+    }
+
     private static EnemySlotUI CreateEnemySlot(Transform parent, int number)
     {
+        // Phase 10-D: 칸 루트 = 바탕 Image(클릭 영역). 겉모습(그림·HP 막대·예고 아이콘 등)은 EnemySlotUI.Build가 만든다
         RectTransform slotRect = CreatePanel(parent, "EnemySlot_" + number, Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.panel, 0.95f));
         LayoutElement layout = slotRect.gameObject.AddComponent<LayoutElement>();
-        layout.minWidth = 240;
-        layout.preferredWidth = 380;
+        layout.minWidth = EnemySlotMinWidth;
+        layout.preferredWidth = EnemySlotUI.BaseWidth;
+        layout.minHeight = EnemySlotUI.BaseHeight;
+        layout.preferredHeight = EnemySlotUI.BaseHeight;
 
         EnemySlotUI slot = slotRect.gameObject.AddComponent<EnemySlotUI>();
-        slot.theme = theme;
-        slot.background = slotRect.GetComponent<Image>();
-
-        // 글자들을 담는 content (적이 죽으면 이것만 꺼서 칸을 비운다)
-        RectTransform content = CreateEmpty(slotRect, "Content", Vector2.zero, Vector2.one);
-        AddVerticalLayout(content.gameObject, 16, 8);
-        slot.content = content.gameObject;
-
-        slot.titleText = CreateText(content, "TitleText", number + "번 적", 30, TextAlignmentOptions.Left, boldFont);
-        slot.hpText = CreateText(content, "HpText", "HP", 28, TextAlignmentOptions.Left, boldFont);
-        slot.hpText.color = theme.hp;
-        slot.blockText = CreateText(content, "BlockText", "방어도", 26, TextAlignmentOptions.Left, regularFont);
-        slot.blockText.color = theme.defense;
-        slot.effectsText = CreateText(content, "EffectsText", "상태 효과", 22, TextAlignmentOptions.Left, regularFont);
-        slot.effectsText.color = theme.textSecondary;
-        slot.intentText = CreateText(content, "IntentText", "다음 행동", 24, TextAlignmentOptions.Left, regularFont);
-        slot.intentText.color = theme.arcaneGold;   // 행동 예고는 눈에 띄게
+        slot.Build(theme);   // 테마 연결 + 자식 생성 (테스트와 같은 함수)
         return slot;
     }
 

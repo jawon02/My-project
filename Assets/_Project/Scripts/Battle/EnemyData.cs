@@ -55,6 +55,9 @@ public class EnemyData : ScriptableObject
     [Min(1)]
     public int maxHp = 40;
 
+    [Header("화면 표시 (Phase 10-D)")]
+    public Sprite portrait;   // 적 칸에 보일 그림. 비어 있으면 적 칸이 마법진으로 대신 표시한다 (전투 로직은 이 값을 쓰지 않는다)
+
     [Header("행동 패턴 (위에서부터 순서대로 반복)")]
     public List<EnemyActionData> actionPattern = new List<EnemyActionData>();
 

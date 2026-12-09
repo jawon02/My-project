@@ -7,7 +7,7 @@
 - 1인 초보 개발자와 함께 개발한다. Claude = C# 구현, ChatGPT = 기획, Gemini = QA
 - 확정된 규칙의 기준: `Docs/01_결정로그.md`. 코드와 충돌하면 임의로 판단하지 말고 알린다.
 - 구조 요약과 회귀 테스트 기준값: `Docs/02_코드현황.md` / 로드맵·미결사항: `Docs/05_로드맵과_미결사항.md`
-- 각 단계가 끝나고 내가 테스트 통과를 알려 주면 Docs의 01, 02, 05 문서를 갱신한다. 01_결정로그에는 내가 준 ChatGPT 확정안과 내가 승인한 내용만 적는다. 03, 04, 06, 07, 08, 09, 10, 11, 12, 15, 16, 17(ChatGPT 기획서 원본)은 수정하지 않는다.
+- 각 단계가 끝나고 내가 테스트 통과를 알려 주면 Docs의 01, 02, 05 문서를 갱신한다. 01_결정로그에는 내가 준 ChatGPT 확정안과 내가 승인한 내용만 적는다. 03, 04, 06, 07, 08, 09, 10, 11, 12, 15, 16, 17, 18(ChatGPT 기획서 원본)은 수정하지 않는다.
 
 ## 폴더
 - 스크립트: `Assets/_Project/Scripts/Battle/` (전투 로직·테스트) / `Assets/_Project/Scripts/UI/` (화면 표시, Phase 5~)
@@ -47,4 +47,4 @@
 - 결과·에러는 Unity 콘솔 로그로 확인한다. 에디터 로그 파일: `Logs/Editor.log` (프로젝트 폴더 안)
   (Unity 6.2는 `%LOCALAPPDATA%\Unity\Editor\Editor.log`에 시작 부분만 쓰고 이후 로그는 이 파일에 쓴다)
   (사용자가 "로그 확인해"라고 하면 이 파일의 끝부분을 읽어서 PASS/FAIL 수와 에러를 정리한다)
-- 현재 회귀 기준값 (FAIL 0 기준): CombatantTest 15 / DataTest 12 / CardManagerTest 40 / PlayerControllerTest 37 / EnemyControllerTest 23 / CombatManagerTest 39 / CardUpgradeTest 40 / TargetSelectionTest 56 / StatusEffectTest 81 / EnemyBuffTest 55 / CardDescriptionTest 51 / InputTest 30 / RestartTest 25 / MathFormulaTest 178 / RunFlowTest 75 / CardRewardTest 85 / RestTest 97 / UIThemeTest 50 / CardFaceTest 51 (합계 1040)
+- 현재 회귀 기준값 (FAIL 0 기준): CombatantTest 15 / DataTest 12 / CardManagerTest 40 / PlayerControllerTest 37 / EnemyControllerTest 23 / CombatManagerTest 39 / CardUpgradeTest 40 / TargetSelectionTest 56 / StatusEffectTest 81 / EnemyBuffTest 55 / CardDescriptionTest 51 / InputTest 30 / RestartTest 25 / MathFormulaTest 178 / RunFlowTest 75 / CardRewardTest 85 / RestTest 97 / UIThemeTest 50 / CardFaceTest 51 / EnemySlotTest 69 (합계 1109)
