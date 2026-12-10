@@ -145,6 +145,7 @@ GameObject:
   - component: {fileID: 155731914}
   - component: {fileID: 155731916}
   - component: {fileID: 155731915}
+  - component: {fileID: 155731917}
   m_Layer: 0
   m_Name: CombatManager
   m_TagString: Untagged
@@ -193,7 +194,7 @@ MonoBehaviour:
   - {fileID: 1485952933}
   - {fileID: 1302103468}
   selectedEnemyIndex: 0
-  lastActionInputFrame: 182
+  lastActionInputFrame: 145
 --- !u!4 &155731901
 Transform:
   m_ObjectHideFlags: 0
@@ -397,6 +398,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a2f7eb498a4f7c64ba79d2fcdb250ba8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::LastCalcTest
+--- !u!114 &155731917
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 155731898}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bb4eb544c175401438991b0b0ab93df8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HandLayoutTest
 --- !u!1 &300289436
 GameObject:
   m_ObjectHideFlags: 0
@@ -1049,22 +1062,22 @@ MonoBehaviour:
   - data: {fileID: 11400000, guid: 9ffe3987d58c71846ab3f03f5441d088, type: 2}
     isUpgraded: 0
   drawPile:
-  - data: {fileID: 11400000, guid: 717dc9b8e2ff79d41ba3df3e40243ff1, type: 2}
-    isUpgraded: 0
-  - data: {fileID: 11400000, guid: f91d6e6daa838384987e6b3ae13e4930, type: 2}
-    isUpgraded: 0
-  - data: {fileID: 11400000, guid: 1cce00b5da91fc347b2e68d37a0736bf, type: 2}
-    isUpgraded: 0
-  - data: {fileID: 11400000, guid: 717dc9b8e2ff79d41ba3df3e40243ff1, type: 2}
-    isUpgraded: 0
   - data: {fileID: 11400000, guid: 9ffe3987d58c71846ab3f03f5441d088, type: 2}
     isUpgraded: 0
-  hand:
   - data: {fileID: 11400000, guid: 1cce00b5da91fc347b2e68d37a0736bf, type: 2}
     isUpgraded: 0
-  - data: {fileID: 11400000, guid: 4f7f496209de9f84e97b6d2a9c057adb, type: 2}
+  - data: {fileID: 11400000, guid: 1cce00b5da91fc347b2e68d37a0736bf, type: 2}
     isUpgraded: 0
   - data: {fileID: 11400000, guid: 717dc9b8e2ff79d41ba3df3e40243ff1, type: 2}
+    isUpgraded: 0
+  - data: {fileID: 11400000, guid: 717dc9b8e2ff79d41ba3df3e40243ff1, type: 2}
+    isUpgraded: 0
+  hand:
+  - data: {fileID: 11400000, guid: f91d6e6daa838384987e6b3ae13e4930, type: 2}
+    isUpgraded: 0
+  - data: {fileID: 11400000, guid: 717dc9b8e2ff79d41ba3df3e40243ff1, type: 2}
+    isUpgraded: 0
+  - data: {fileID: 11400000, guid: 4f7f496209de9f84e97b6d2a9c057adb, type: 2}
     isUpgraded: 0
   - data: {fileID: 11400000, guid: 1cce00b5da91fc347b2e68d37a0736bf, type: 2}
     isUpgraded: 0

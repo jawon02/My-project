@@ -95,11 +95,42 @@ public static class BattleUISceneBuilder
     private static TMP_FontAsset regularFont;
     private static TMP_FontAsset boldFont;
     private static TMP_FontAsset titleFont;   // Phase 10-B: 화면·패널 제목 (Noto Serif KR, 없으면 boldFont)
+    private static int builtSceneCount;       // Build All Scenes가 실제로 저장된 씬 수를 세는 용도
     private static UITheme theme;             // Phase 10-B: 색·폰트를 꺼내 쓰는 테마 (메뉴 실행 중에만 사용)
 
     // ---------------------------------------------------------------
     // 메뉴 1: 씬 만들기
     // ---------------------------------------------------------------
+
+    /// <summary>
+    /// 아래 씬 메뉴 5개를 한 번에 실행한다. UI 배치를 바꾼 뒤에 쓴다.
+    /// MainRun을 마지막에 만들어서, 끝나면 바로 Play로 확인할 수 있다.
+    /// </summary>
+    [MenuItem("Tools/Math Roguelike/Build All Scenes")]
+    public static void BuildAllScenes()
+    {
+        // 안내 창이 씬마다 5번 뜨지 않도록 여기서 먼저 한 번 확인한다
+        if (!CanBuild("Build All Scenes") || !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+        {
+            return;
+        }
+        builtSceneCount = 0;
+        BuildBattleUIScene();
+        BuildPhase4TestScene();
+        BuildPhase6TestScene();
+        BuildMainRunTestScene();
+        BuildMainRunScene();
+
+        string result = "[BattleUISceneBuilder] 전체 씬 만들기: " + builtSceneCount + " / 5 완료";
+        if (builtSceneCount == 5)
+        {
+            Debug.Log(result);
+        }
+        else
+        {
+            Debug.LogError(result + " (만들지 못한 씬이 있다. 위쪽 에러 확인)");
+        }
+    }
 
     /// <summary>기본 구성: 정식 시작 덱 10장, 슬라임 2마리, 플레이어 체력 70 (PlayerController 기본값)</summary>
     [MenuItem("Tools/Math Roguelike/Build Battle UI Scene")]
@@ -422,7 +453,10 @@ public static class BattleUISceneBuilder
 
         // 저장
         EditorSceneManager.MarkSceneDirty(scene);
-        EditorSceneManager.SaveScene(scene, scenePath);
+        if (EditorSceneManager.SaveScene(scene, scenePath))
+        {
+            builtSceneCount++;
+        }
         Selection.activeGameObject = canvas;
         Debug.Log("[BattleUISceneBuilder] 완료: " + scenePath + " (Play를 누르면 전투가 시작된다. 조작은 카드·적·턴 종료 클릭 또는 숫자키 / Space / ← → Tab)");
     }
@@ -900,11 +934,11 @@ public static class BattleUISceneBuilder
         backgroundPanel.GetComponent<Image>().raycastTarget = false;
         CreateBattleBackground(backgroundPanel);
 
-        // --- 상단: 전투 로그 5줄 ---
-        RectTransform logPanel = CreatePanel(rootT, "LogPanel", new Vector2(0.01f, 0.83f), new Vector2(0.99f, 0.99f), UITheme.WithAlpha(theme.background, 0.55f));
-        ui.logText = CreateText(logPanel, "LogText", "(전투 로그)", 26, TextAlignmentOptions.TopLeft, regularFont);
+        // --- 상단: 전투 로그 3줄 (손패 보완 Q5: 5줄 26pt → 3줄 20pt, 바탕을 더 어둡게) ---
+        RectTransform logPanel = CreatePanel(rootT, "LogPanel", new Vector2(0.01f, 0.89f), new Vector2(0.99f, 0.99f), UITheme.WithAlpha(theme.background, 0.85f));
+        ui.logText = CreateText(logPanel, "LogText", "(전투 로그)", 20, TextAlignmentOptions.TopLeft, regularFont);
         ui.logText.color = theme.textSecondary;
-        Stretch(ui.logText.rectTransform, 20, 10);
+        Stretch(ui.logText.rectTransform, 20, 6);   // 패널 108 − 위아래 12 = 96. 20pt 3줄은 약 87
         // Phase 7-C: 로그 패널 오른쪽 위 "전투 1/3" (RunManager가 없는 씬에서는 빈 글자). 10-B: 제목 폰트
         ui.runProgressText = CreateText(logPanel, "RunProgressText", "", 30, TextAlignmentOptions.TopRight, titleFont);
         RectTransform progressRect = ui.runProgressText.rectTransform;
@@ -916,7 +950,8 @@ public static class BattleUISceneBuilder
         ui.runProgressText.raycastTarget = false;
 
         // --- 왼쪽: 플레이어 ---
-        RectTransform playerPanel = CreatePanel(rootT, "PlayerPanel", new Vector2(0.01f, 0.41f), new Vector2(0.22f, 0.81f), UITheme.WithAlpha(theme.surface, 0.95f));
+        RectTransform playerPanel = CreatePanel(rootT, "PlayerPanel", new Vector2(0.01f, 0.47f), new Vector2(0.22f, 0.87f), UITheme.WithAlpha(theme.surface, 0.95f));
+        ui.playerPanel = playerPanel;   // 손패 호버 확대가 이 상태창을 가리지 않게 (손패 보완)
         AddVerticalLayout(playerPanel.gameObject, 16, 8);
         ui.turnText = CreateText(playerPanel, "TurnText", "턴", 24, TextAlignmentOptions.Left, regularFont);
         ui.turnText.color = theme.textSecondary;
@@ -939,9 +974,9 @@ public static class BattleUISceneBuilder
         ui.playerEffectsText.color = theme.textSecondary;
 
         // --- 가운데~오른쪽: 적 칸 (Enemies 리스트 수만큼, 왼쪽부터 1번) ---
-        // Phase 10-D: 영역(1920×1080 기준 1440 × 432)은 그대로. 칸은 고정 크기 300 × 420으로 가운데 정렬
-        // (2마리 630 / 3마리 930 / 4마리 1230. 5마리 이상은 칸 폭이 최소 240까지 줄어든다)
-        RectTransform enemyArea = CreateEmpty(rootT, "EnemyArea", new Vector2(0.24f, 0.41f), new Vector2(0.99f, 0.81f));
+        // Phase 10-D: 칸은 고정 크기 300 × 420으로 가운데 정렬. 손패 보완: 왼쪽에 계산 띠 자리를 내주고 영역 = 1094 × 432
+        // (2마리 630 / 3마리 930 / 4마리는 칸 폭이 약 251로 줄어든다. 최소 폭 240이라 5마리부터는 영역을 넘는다)
+        RectTransform enemyArea = CreateEmpty(rootT, "EnemyArea", new Vector2(0.42f, 0.47f), new Vector2(0.99f, 0.87f));
         HorizontalLayoutGroup enemyLayout = enemyArea.gameObject.AddComponent<HorizontalLayoutGroup>();
         enemyLayout.spacing = 30;
         enemyLayout.childAlignment = TextAnchor.MiddleCenter;
@@ -960,14 +995,7 @@ public static class BattleUISceneBuilder
 
         // --- 아래: 손패 10칸 ---
         RectTransform handArea = CreateEmpty(rootT, "HandArea", new Vector2(0.13f, 0.02f), new Vector2(0.87f, 0.39f));
-        HorizontalLayoutGroup handLayout = handArea.gameObject.AddComponent<HorizontalLayoutGroup>();
-        handLayout.spacing = 10;
-        // Phase 10-C: 칸 크기는 BattleUI가 계산해서 직접 정한다 (2:3 유지). 레이아웃은 아래 가운데 정렬만 한다.
-        handLayout.childAlignment = TextAnchor.LowerCenter;
-        handLayout.childControlWidth = false;
-        handLayout.childControlHeight = false;
-        handLayout.childForceExpandWidth = false;
-        handLayout.childForceExpandHeight = false;
+        // 손패 보완: 레이아웃 그룹 없이 BattleUI가 위치를 직접 정한다 (카드 크기 유지, 많으면 겹치기)
         ui.handArea = handArea;
 
         ui.cardSlots = new CardSlotUI[HandSlotCount];
@@ -978,35 +1006,33 @@ public static class BattleUISceneBuilder
             ui.cardSlots[i].slotIndex = i;
         }
 
-        // --- 손패 위: 마지막 공격 계산 띠 (Phase 10-E, Q1) ---
-        // HandArea의 레이아웃 자식이 아니라 루트 자식. HandArea 위쪽 끝(y 0.39)에 맞춰 손패가 비워 둔 위쪽 52px 중 44px를 쓴다.
+        // --- 플레이어와 적 사이: 마지막 공격 계산 띠 (Phase 10-E, 손패 보완 Q3에서 손패 위 → 여기로 이동) ---
+        // 1920×1080 기준 폭 336 × 높이 130, 전투 영역 세로 가운데. 위 = "마지막 계산", 아래 = 공식 (길면 두 줄).
         // 클릭을 막지 않고(raycast 끔), 값이 없으면 BattleUI가 숨긴다. 처음에는 꺼 둔다.
-        RectTransform calcBand = CreatePanel(rootT, "LastCalcBand", new Vector2(0.5f, 0.39f), new Vector2(0.5f, 0.39f), UITheme.WithAlpha(theme.background, 0.92f));
-        calcBand.pivot = new Vector2(0.5f, 1f);
-        calcBand.sizeDelta = new Vector2(760, 44);
+        RectTransform calcBand = CreatePanel(rootT, "LastCalcBand", new Vector2(0.235f, 0.67f), new Vector2(0.41f, 0.67f), UITheme.WithAlpha(theme.background, 0.92f));
+        calcBand.pivot = new Vector2(0.5f, 0.5f);
+        calcBand.sizeDelta = new Vector2(0, 130);   // 폭은 앵커가 정한다
         calcBand.anchoredPosition = Vector2.zero;
         calcBand.GetComponent<Image>().raycastTarget = false;
         CreateCalcBandLine(calcBand, "TopLine", 1f);
         CreateCalcBandLine(calcBand, "BottomLine", 0f);
 
-        TextMeshProUGUI calcLabel = CreateText(calcBand, "Label", "마지막 계산", 18, TextAlignmentOptions.Left, regularFont);
+        TextMeshProUGUI calcLabel = CreateText(calcBand, "Label", "마지막 계산", 18, TextAlignmentOptions.Center, regularFont);
         calcLabel.color = theme.textSecondary;
         calcLabel.textWrappingMode = TextWrappingModes.NoWrap;
-        calcLabel.rectTransform.anchorMin = new Vector2(0f, 0f);
-        calcLabel.rectTransform.anchorMax = new Vector2(0f, 1f);
-        calcLabel.rectTransform.pivot = new Vector2(0f, 0.5f);
-        calcLabel.rectTransform.sizeDelta = new Vector2(150, 0);
-        calcLabel.rectTransform.anchoredPosition = new Vector2(16, 0);
+        calcLabel.rectTransform.anchorMin = new Vector2(0f, 1f);
+        calcLabel.rectTransform.anchorMax = new Vector2(1f, 1f);
+        calcLabel.rectTransform.pivot = new Vector2(0.5f, 1f);
+        calcLabel.rectTransform.sizeDelta = new Vector2(0, 28);
+        calcLabel.rectTransform.anchoredPosition = new Vector2(0, -6);
 
         TextMeshProUGUI calcText = CreateText(calcBand, "FormulaText", "", 28, TextAlignmentOptions.Center, boldFont);
         calcText.color = theme.arcaneGold;
-        calcText.textWrappingMode = TextWrappingModes.NoWrap;
-        calcText.enableAutoSizing = true;   // 긴 공식은 18까지 줄어든다
+        calcText.enableAutoSizing = true;   // 두 줄(28pt 약 81px)로도 넘치면 18까지 줄어든다
         calcText.fontSizeMin = 18;
         calcText.fontSizeMax = 28;
-        Stretch(calcText.rectTransform, 0, 2);
-        calcText.rectTransform.offsetMin = new Vector2(170, 2);    // 왼쪽 "마지막 계산" 자리를 피하고, 좌우 같은 여백이라 가운데 정렬 유지
-        calcText.rectTransform.offsetMax = new Vector2(-170, -2);
+        Stretch(calcText.rectTransform, 12, 6);
+        calcText.rectTransform.offsetMax = new Vector2(-12, -36);   // 위쪽 "마지막 계산" 자리를 피한다
         ui.lastCalcBand = calcBand.gameObject;
         ui.lastCalcText = calcText;
         calcBand.gameObject.SetActive(false);
@@ -1166,11 +1192,13 @@ public static class BattleUISceneBuilder
     private static CardSlotUI CreateCardSlot(Transform parent, int index)
     {
         // Phase 10-C: 칸 루트 = 투명 Image(클릭 영역 = 카드 크기). 겉모습은 자식 CardFace(CardFaceUI)가 그린다.
-        // 칸 크기는 BattleUI가 손패 장수에 맞춰 SetCardWidth로 바꾼다. 처음에는 최대 크기 190×285.
+        // 칸 크기·위치는 BattleUI가 손패 장수에 맞춰 SetHandPosition으로 정한다. 처음에는 기준 크기 190×285.
         RectTransform cardRect = CreatePanel(parent, "CardSlot_" + (index + 1), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Color(0f, 0f, 0f, 0f));
 
         CardSlotUI slot = cardRect.gameObject.AddComponent<CardSlotUI>();
         slot.canvasGroup = cardRect.gameObject.AddComponent<CanvasGroup>();   // 에너지 부족 시 흐리게 (클릭은 그대로)
+        slot.hitArea = cardRect.GetComponent<Image>();   // 마우스를 받는 투명 Image
+
 
         // 숫자키 표식 "[1]": 카드 바깥 위쪽 (카드와 함께 줄어들지 않는다)
         slot.keyText = CreateText(cardRect, "KeyText", "[" + (index + 1) + "]", 18, TextAlignmentOptions.Center, regularFont);
@@ -1182,6 +1210,15 @@ public static class BattleUISceneBuilder
         keyRect.pivot = new Vector2(0.5f, 0f);
         keyRect.anchoredPosition = new Vector2(0f, 2f);
         keyRect.sizeDelta = new Vector2(80f, 22f);
+
+        // 손패 보완: 흐린 카드 뒤의 불투명 판 (겹친 뒤 카드가 비치지 않게). 프레임의 둥근 모서리 밖으로 나오지 않게 사방 4 작다.
+        // 만드는 순서 = 그리는 순서: 표식 → 판 → 카드 그림 (확대한 흐린 카드에 표식이 비치지 않게)
+        RectTransform backingRect = CreatePanel(cardRect, "DimBacking", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), UITheme.WithAlpha(theme.background, 1f));
+        backingRect.sizeDelta = new Vector2(CardFaceUI.BaseWidth - 8f, CardFaceUI.BaseHeight - 8f);
+        slot.dimBacking = backingRect.GetComponent<Image>();
+        slot.dimBacking.raycastTarget = false;
+        backingRect.gameObject.AddComponent<CanvasGroup>().ignoreParentGroups = true;   // 칸의 흐림(0.4)을 따라가지 않는다
+        backingRect.gameObject.SetActive(false);
 
         slot.face = CreateCardFace(cardRect);
         slot.SetCardWidth(CardFaceUI.BaseWidth);

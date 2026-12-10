@@ -26,7 +26,7 @@ public class BattleUI : MonoBehaviour
 
     [Header("상단: 전투 로그")]
     public TMP_Text logText;
-    public int logLineCount = 5;          // 화면에 보여 줄 최근 로그 줄 수 (명세: 5줄)
+    public int logLineCount = 3;          // 화면에 보여 줄 최근 로그 줄 수 (손패 보완 Q5: 3줄. 저장은 BattleLog가 50줄까지)
 
     [Header("왼쪽: 플레이어")]
     public TMP_Text turnText;             // "턴 1 · 플레이어 턴"
@@ -36,7 +36,7 @@ public class BattleUI : MonoBehaviour
     public TMP_Text playerEffectsText;    // 상태 효과 목록
     public RectTransform playerHpBarFill; // (Phase 10-E) HP 막대 채움. anchorMax.x = 현재 / 최대
 
-    [Header("손패 위: 마지막 공격 계산 띠 (Phase 10-E) — 값이 없으면 숨긴다")]
+    [Header("플레이어와 적 사이: 마지막 공격 계산 띠 (Phase 10-E) — 값이 없으면 숨긴다")]
     public GameObject lastCalcBand;       // 띠 전체 (잉크 바탕 + 금색 선)
     public TMP_Text lastCalcText;         // "(6 + 2) × 2 = 16"
 
@@ -46,13 +46,20 @@ public class BattleUI : MonoBehaviour
     [Header("아래: 손패 (최대 10장)")]
     public CardSlotUI[] cardSlots;
 
-    [Header("손패 자동 축소 (Phase 10-C) — 보이는 카드 수가 바뀔 때만 다시 계산")]
-    public RectTransform handArea;               // 손패 영역 (이 영역의 실제 폭으로 카드 크기를 정한다)
-    public float handCardMaxWidth = 190f;        // 카드가 적을 때의 최대 폭
+    [Header("손패 배치 (Phase 10 손패 보완) — 카드 크기는 유지하고, 많으면 겹친다")]
+    public RectTransform handArea;               // 손패 영역 (이 영역의 실제 폭 안에 가운데 정렬로 놓는다)
+    public float handCardWidth = 250f;           // 카드 폭 (250 확정, Docs/20 Q6). 높이 = 폭 × 1.5
+    public float handSpacing = 10f;              // 겹치지 않을 때 카드 사이 간격
     public float handKeyMarkerHeight = 24f;      // 카드 위 숫자키 표식 "[1]" 자리
-    public float handReservedTopHeight = 52f;    // 카드 위에 비워 둘 높이 (10-E 계산 띠 44 + 여백 8)
 
-    private int lastHandCount = -1;              // 마지막으로 크기를 계산한 카드 수
+    [Header("손패 호버 확대 — 플레이어 상태창과 적 칸을 가리지 않는 만큼만 커진다")]
+    public RectTransform playerPanel;            // 플레이어 상태창 (이 아래 끝을 넘지 않는다)
+    public float hoverMaxScale = 1.45f;          // 최대 확대 배율
+    public float hoverMargin = 8f;               // 상태창·적 칸 아래로 띄울 여백
+
+    private readonly Vector3[] worldCorners = new Vector3[4];   // 보호선 계산용 (매 프레임 새로 만들지 않으려고)
+    private float lastHandCardWidth = -1f;       // 마지막으로 배치할 때의 카드 폭 설정
+    private int lastHandCount = -1;              // 마지막으로 배치한 카드 수
     private Vector2 lastHandAreaSize = Vector2.zero;   // 마지막으로 계산할 때의 영역 크기 (해상도가 바뀌면 다시 계산)
 
     [Header("왼쪽 아래: 더미")]
@@ -462,7 +469,8 @@ public class BattleUI : MonoBehaviour
             return;
         }
         int visibleCount = (cards != null) ? Mathf.Min(cards.hand.Count, cardSlots.Length) : 0;
-        UpdateHandCardSize(visibleCount);
+        UpdateHandLayout(visibleCount);
+        UpdateHoverLimits();
 
         for (int i = 0; i < cardSlots.Length; i++)
         {
@@ -485,11 +493,11 @@ public class BattleUI : MonoBehaviour
     }
 
     /// <summary>
-    /// 손패 카드 크기 (Phase 10-C). 보이는 카드 수나 손패 영역 크기가 바뀌었을 때만 계산한다 (매 프레임 계산하지 않는다).
-    /// 폭 = CardFaceUI.CalcHandCardWidth(장수, 영역 폭, 간격, 최대 폭, 최대 높이) → 모든 칸에 같은 폭을 넣는다.
+    /// 손패 배치 (Phase 10 손패 보완). 보이는 카드 수, 손패 영역 크기, 카드 폭 설정이 바뀌었을 때만 다시 놓는다.
+    /// 카드 크기는 유지하고, 자리가 모자라면 겹친다 (계산 = HandLayout). 다시 놓을 때 호버 확대는 풀린다.
     /// 영역 크기는 Canvas Scaler가 적용된 뒤의 캔버스 단위 값이다.
     /// </summary>
-    private void UpdateHandCardSize(int count)
+    private void UpdateHandLayout(int count)
     {
         if (handArea == null)
         {
@@ -500,32 +508,68 @@ public class BattleUI : MonoBehaviour
         {
             return;   // 첫 프레임처럼 영역 크기가 아직 없으면 다음 프레임에 다시 시도
         }
-        if (count == lastHandCount && areaSize == lastHandAreaSize)
+        if (count == lastHandCount && areaSize == lastHandAreaSize && handCardWidth == lastHandCardWidth)
         {
             return;
         }
         lastHandCount = count;
         lastHandAreaSize = areaSize;
+        lastHandCardWidth = handCardWidth;
 
-        float spacing = 0f;
-        float areaWidth = areaSize.x;
-        HorizontalLayoutGroup layout = handArea.GetComponent<HorizontalLayoutGroup>();
-        if (layout != null)
+        // 장수를 1로 넣으면 "카드 한 장도 안 들어갈 만큼 영역이 좁거나 낮을 때만" 폭이 줄어든다
+        float maxHeight = areaSize.y - handKeyMarkerHeight;
+        float width = CardFaceUI.CalcHandCardWidth(1, areaSize.x, 0f, handCardWidth, maxHeight);
+        float step = HandLayout.CalcHandStep(count, areaSize.x, width, handSpacing);
+        float firstLeft = HandLayout.CalcFirstCardLeft(count, areaSize.x, width, step);
+
+        for (int i = 0; i < count; i++)
         {
-            spacing = layout.spacing;
-            areaWidth -= layout.padding.horizontal;
+            if (cardSlots[i] != null)
+            {
+                cardSlots[i].SetHandPosition(firstLeft + step * i, width, HandLayout.CalcVisibleWidth(i, count, width, step));
+            }
         }
-        float maxHeight = areaSize.y - handKeyMarkerHeight - handReservedTopHeight;
-        float width = CardFaceUI.CalcHandCardWidth(count, areaWidth, spacing, handCardMaxWidth, maxHeight);
+    }
 
+    /// <summary>
+    /// 호버 확대가 가리면 안 되는 선(보호선)을 구해서 칸에 넘긴다.
+    /// 보호선 = 플레이어 상태창과 보이는 적 칸의 아래 끝 중 가장 낮은 값 (손패 영역 아래 끝에서 잰 높이)
+    /// </summary>
+    private void UpdateHoverLimits()
+    {
+        if (handArea == null)
+        {
+            return;
+        }
+        float guardLine = float.PositiveInfinity;
+        if (playerPanel != null)
+        {
+            guardLine = Mathf.Min(guardLine, GetBottomAboveHand(playerPanel));
+        }
+        if (enemySlots != null)
+        {
+            foreach (EnemySlotUI enemySlot in enemySlots)
+            {
+                if (enemySlot != null && enemySlot.content != null && enemySlot.content.activeInHierarchy)
+                {
+                    guardLine = Mathf.Min(guardLine, GetBottomAboveHand((RectTransform)enemySlot.transform));
+                }
+            }
+        }
         foreach (CardSlotUI slot in cardSlots)
         {
             if (slot != null)
             {
-                slot.SetCardWidth(width);
+                slot.SetHoverLimits(0f, handArea.rect.width, guardLine, hoverMargin, hoverMaxScale);
             }
         }
-        LayoutRebuilder.MarkLayoutForRebuild(handArea);   // 칸 크기가 바뀌었으니 가운데 정렬을 다시 한다
+    }
+
+    // target의 아래 끝이 손패 영역 아래 끝보다 얼마나 위에 있는지 (캔버스 단위)
+    private float GetBottomAboveHand(RectTransform target)
+    {
+        target.GetWorldCorners(worldCorners);   // [0] = 왼쪽 아래
+        return handArea.InverseTransformPoint(worldCorners[0]).y - handArea.rect.yMin;
     }
 
     private void UpdatePiles(CardManager cards)
