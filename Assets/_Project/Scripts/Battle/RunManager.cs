@@ -52,6 +52,12 @@ public class RunManager : MonoBehaviour
 
     private System.Random rewardRng;   // 보상 추첨용 난수 (새 런마다 rewardSeed로 새로 만든다)
 
+    // (Phase 8.5) 기록용 알림: 보상·휴식 선택이 성공했을 때만 1번
+    public event System.Action<CardData> RewardChosen;                // 고른 카드
+    public event System.Action RewardSkipped;
+    public event System.Action<int> RestHealed;                       // 실제 회복된 HP (가득 차 있었으면 0)
+    public event System.Action<CardInstance, int, int> RestUpgraded;  // 강화한 카드, 강화 전 수치, 강화 후 수치
+
     // ---------------------------------------------------------------
     // Unity 기본 함수
     // ---------------------------------------------------------------
@@ -248,6 +254,7 @@ public class RunManager : MonoBehaviour
         {
             BattleLog.Add("휴식: 체력이 가득 참 (" + player.currentHp + "/" + player.maxHp + ")");
         }
+        RestHealed?.Invoke(amount);   // 기록용 알림
         return true;
     }
 
@@ -283,6 +290,7 @@ public class RunManager : MonoBehaviour
         BeginNextBattle();
         // 이름은 "+" 없는 원래 이름으로 남긴다
         BattleLog.Add("휴식: " + card.data.cardName + " 강화 (" + before + " → " + card.Value + ")");
+        RestUpgraded?.Invoke(card, before, card.Value);   // 기록용 알림
         return true;
     }
 
@@ -315,6 +323,7 @@ public class RunManager : MonoBehaviour
         {
             // Phase 7-C: 다음 전투 시작(StartBattle)이 화면 로그를 비우므로, 획득 로그는 시작한 "뒤에" 남긴다
             BattleLog.Add(chosen.cardName + " 획득 (덱 " + combat.cardManager.runDeck.Count + "장)");
+            RewardChosen?.Invoke(chosen);   // 기록용 알림
         }
         return started;
     }
@@ -334,6 +343,7 @@ public class RunManager : MonoBehaviour
         {
             // Phase 7-C: 다음 전투가 시작된 뒤에 남겨야 화면 로그에 보인다
             BattleLog.Add("보상을 건너뛰었다");
+            RewardSkipped?.Invoke();   // 기록용 알림
         }
         return started;
     }

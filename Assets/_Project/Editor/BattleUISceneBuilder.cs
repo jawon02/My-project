@@ -880,6 +880,11 @@ public static class BattleUISceneBuilder
         run.restAfterBattle = 2;     // Phase 8-B: 전투 2 보상 뒤에 휴식 (MainRun·MainRun_Test 둘 다 여기를 지난다)
         combat.startOnPlay = false;
 
+        // Phase 8.5: 플레이 기록 (CSV). 게임 진행에는 영향을 주지 않는다
+        RunStatsRecorder recorder = run.gameObject.AddComponent<RunStatsRecorder>();
+        recorder.combat = combat;
+        recorder.runManager = run;
+
         if (ui != null)
         {
             ui.runManager = run;

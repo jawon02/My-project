@@ -47,6 +47,9 @@ public class CombatManager : MonoBehaviour
     public int selectedEnemyIndex = -1;   // 단일 공격 대상: Enemies 리스트의 칸 번호 (0부터). -1 = 선택 없음
     public int lastActionInputFrame = -1; // 마지막으로 "카드 사용 / 턴 종료" 입력을 처리한 프레임 번호 (중복 입력 방지, -1 = 없음)
 
+    // (Phase 8.5) 기록용 알림: 카드 사용이 성공했을 때만 1번 (숫자키·마우스 공통)
+    public event System.Action<CardInstance> CardPlayed;
+
     /// <summary>전투가 끝났는지 (승리 또는 패배)</summary>
     public bool IsBattleOver
     {
@@ -376,6 +379,7 @@ public class CombatManager : MonoBehaviour
         {
             EndBattle(BattleState.Victory);
         }
+        CardPlayed?.Invoke(card);   // 기록용 알림 (사용 성공이 확정된 뒤)
         return true;
     }
 

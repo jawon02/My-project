@@ -45,6 +45,9 @@ public class Combatant
         statusEffects.Clear();
     }
 
+    // (Phase 8.5) 기록용 알림: 피해 받은 쪽, 피해량, 방어도가 흡수한 양, 흡수하고 남은 HP 피해 (남은 체력보다 큰 초과 피해 포함)
+    public static event System.Action<Combatant, int, int, int> Damaged;
+
     /// <summary>
     /// 피해를 받는다. 규칙: 방어도가 먼저 깎이고, 막지 못한 피해만 체력에 적용된다.
     /// 반환값 = 실제로 체력이 깎인 양 (방어도로 전부 막으면 0)
@@ -65,6 +68,7 @@ public class Combatant
         int hpDamage = amount - absorbed;
         currentHp = Mathf.Max(0, currentHp - hpDamage); // 체력은 0 아래로 내려가지 않음
 
+        Damaged?.Invoke(this, amount, absorbed, hpDamage);   // 기록용 알림 (계산이 모두 끝난 뒤)
         return hpDamage;
     }
 
