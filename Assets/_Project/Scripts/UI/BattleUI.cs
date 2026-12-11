@@ -17,6 +17,7 @@ using UnityEngine.UI;
 /// 승리·패배 화면 (Phase 5-C): 전투가 끝나면 결과 패널을 켠다. "다시 시작" 버튼 → CombatManager.RestartRun().
 /// 런 화면 (Phase 7-C): RunManager 칸이 채워진 씬(MainRun)에서만 보상 화면·런 클리어/패배·"전투 1/3"을 보여 준다.
 ///  다시 시작/새 런 → RunManager.StartNewRun(), 보상 카드 → RunManager.ChooseReward, 건너뛰기 → RunManager.SkipReward.
+/// 맵 화면 (Phase 11-3): RunManager가 맵 모드이고 OnMap일 때 맵 패널을 켜고 MapUI.Refresh()를 부른다. 노드 클릭 → RunManager.SelectNode.
 /// </summary>
 public class BattleUI : MonoBehaviour
 {
@@ -98,6 +99,10 @@ public class BattleUI : MonoBehaviour
 
     // 휴식 화면 중 어느 화면을 보고 있는지 (UI만 기억한다. 로직은 모른다)
     private bool restShowingUpgrade = false;
+
+    [Header("맵 (Phase 11-3) — RunManager가 맵 모드이고 맵에서 노드 선택을 기다릴 때(OnMap)만 켜진다")]
+    public GameObject mapPanel;           // 맵 화면 (불투명 전체 판. 켜져 있으면 뒤의 전투 화면을 가리고 클릭을 막는다)
+    public MapUI mapUI;                   // 노드·연결선·진행 문구 표시
     private bool restSlotWarningLogged = false;   // "칸이 모자라다" 경고를 한 번만 남기기 위해
 
     // ---------------------------------------------------------------
@@ -214,7 +219,32 @@ public class BattleUI : MonoBehaviour
         UpdateRunProgress();
         UpdateReward();
         UpdateRest();
+        UpdateMap();
         UpdateResult();
+    }
+
+    /// <summary>맵 패널을 보여 줄지: RunManager가 맵 모드이고 맵에서 노드 선택을 기다릴 때(OnMap)만</summary>
+    public static bool IsMapVisible(RunManager run)
+    {
+        return run != null && run.IsMapMode && run.runState == RunState.OnMap;
+    }
+
+    /// <summary>맵 패널 (Phase 11-3): 보일 때만 켜고, 켜져 있으면 MapUI가 노드 상태를 갱신한다.</summary>
+    private void UpdateMap()
+    {
+        if (mapPanel == null)
+        {
+            return;
+        }
+        bool show = IsMapVisible(runManager);
+        if (mapPanel.activeSelf != show)
+        {
+            mapPanel.SetActive(show);
+        }
+        if (show && mapUI != null)
+        {
+            mapUI.Refresh();
+        }
     }
 
     /// <summary>
@@ -385,21 +415,43 @@ public class BattleUI : MonoBehaviour
         }
     }
 
-    /// <summary>런 진행 "전투 1/3" / 휴식 중 "휴식 (전투 2/3 후)" (RunManager가 없으면 빈 글자). 계산하지 않고 RunManager 값을 읽기만 한다.</summary>
+    /// <summary>런 진행 표시를 갱신한다. 문구는 GetRunProgressText가 만든다.</summary>
     private void UpdateRunProgress()
     {
-        if (runManager != null && runManager.runState == RunState.Resting)
+        SetText(runProgressText, GetRunProgressText(runManager));
+    }
+
+    /// <summary>
+    /// 런 진행 문구. 계산하지 않고 RunManager 값을 읽기만 한다. (RunManager가 없으면 빈 글자)
+    ///  - 직선 진행 (기존 그대로): "전투 1/3" / 휴식 중 "휴식 (전투 2/3 후)" / 시작 전 빈 글자
+    ///  - 맵 모드 (Phase 11-3, Docs/27 Q6): "제1구역 · 전투 2" / 휴식 중 "제1구역 · 휴식 (전투 2 후)"
+    /// </summary>
+    public static string GetRunProgressText(RunManager run)
+    {
+        if (run == null)
         {
-            SetText(runProgressText, "휴식 (전투 " + runManager.currentBattle + "/" + runManager.totalBattles + " 후)");
+            return "";
         }
-        else if (runManager != null && runManager.currentBattle > 0)
+
+        if (run.IsMapMode)
         {
-            SetText(runProgressText, "전투 " + runManager.currentBattle + "/" + runManager.totalBattles);
+            MapData map = run.CurrentMap;
+            if (run.runState == RunState.Resting && map != null)
+            {
+                return map.zoneName + " · 휴식 (전투 " + run.currentBattle + " 후)";
+            }
+            return MapUI.GetProgressText(run);   // 맵 상단과 같은 형식
         }
-        else
+
+        if (run.runState == RunState.Resting)
         {
-            SetText(runProgressText, "");
+            return "휴식 (전투 " + run.currentBattle + "/" + run.totalBattles + " 후)";
         }
+        if (run.currentBattle > 0)
+        {
+            return "전투 " + run.currentBattle + "/" + run.totalBattles;
+        }
+        return "";
     }
 
     /// <summary>

@@ -149,6 +149,7 @@ GameObject:
   - component: {fileID: 155731918}
   - component: {fileID: 155731919}
   - component: {fileID: 155731920}
+  - component: {fileID: 155731921}
   m_Layer: 0
   m_Name: CombatManager
   m_TagString: Untagged
@@ -450,6 +451,19 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e15b3a5883052044fa5225fe24ce27de, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MapFlowTest
+  combat: {fileID: 0}
+--- !u!114 &155731921
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 155731898}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c5ca2dcc541d74b47bda8c0901936fbd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MapUITest
   combat: {fileID: 0}
 --- !u!1 &300289436
 GameObject:

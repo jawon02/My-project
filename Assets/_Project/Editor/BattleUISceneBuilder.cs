@@ -78,6 +78,7 @@ public static class BattleUISceneBuilder
     private const float EnemySlotMinWidth = 240f;                                           // Phase 10-D: 적이 많을 때 줄어드는 최소 폭
     private const string DataFolder = "Assets/_Project/Data";
     private const string TestFolder = DataFolder + "/Test";   // 테스트 전용 카드·적 (정식 폴더와 분리)
+    private const string MapFolder = DataFolder + "/Maps";    // Phase 11-3: 정식 구역 맵 (MapAssetMenu가 만든다)
 
     private const string BattleRootName = "[Battle]";
     private const string UIRootName = "[BattleUI]";
@@ -177,7 +178,35 @@ public static class BattleUISceneBuilder
             return;
         }
 
-        BuildScene(MainRunScenePath, startingDeck, new List<EnemyData> { slime, slime }, 0, pool, true);
+        // Phase 11-3: 구역 맵 (없으면 만들고, 있으면 그대로 쓴다)
+        List<MapData> zones = LoadZones(MapFolder + "/MainRun_Zone1.asset");
+        if (zones == null)
+        {
+            return;
+        }
+
+        BuildScene(MainRunScenePath, startingDeck, new List<EnemyData> { slime, slime }, 0, pool, true, zones);
+    }
+
+    /// <summary>
+    /// Phase 11-3: 구역 맵 에셋을 순서대로 불러온다. 먼저 MapAssetMenu.CreateMapAssets()로 없는 에셋만 만든다 (있는 에셋은 그대로).
+    /// 하나라도 찾지 못하면 대화상자를 띄우고 null.
+    /// </summary>
+    private static List<MapData> LoadZones(params string[] paths)
+    {
+        MapAssetMenu.CreateMapAssets();
+        List<MapData> zones = new List<MapData>();
+        foreach (string path in paths)
+        {
+            MapData map = AssetDatabase.LoadAssetAtPath<MapData>(path);
+            if (map == null)
+            {
+                EditorUtility.DisplayDialog("데이터 없음", "맵 에셋을 찾지 못했습니다.\n" + path + "\n콘솔 에러를 확인해 주세요.", "확인");
+                return null;
+            }
+            zones.Add(map);
+        }
+        return zones;
     }
 
     /// <summary>
@@ -205,7 +234,15 @@ public static class BattleUISceneBuilder
 
         EnsureTestFolder();
         EnemyData testSlime = GetOrCreateTestSlime(slime);
-        BuildScene(MainRunTestScenePath, startingDeck, new List<EnemyData> { testSlime, testSlime }, 0, pool, true);
+
+        // Phase 11-3: 테스트 구역 맵 2개 (구역 전환 확인용)
+        List<MapData> zones = LoadZones(TestFolder + "/Test_MapZone1.asset", TestFolder + "/Test_MapZone2.asset");
+        if (zones == null)
+        {
+            return;
+        }
+
+        BuildScene(MainRunTestScenePath, startingDeck, new List<EnemyData> { testSlime, testSlime }, 0, pool, true, zones);
     }
 
     /// <summary>
@@ -405,9 +442,10 @@ public static class BattleUISceneBuilder
     /// playerMaxHp: 0이면 PlayerController 기본값을 그대로 쓰고, 0보다 크면 이 씬의 Player에만 그 값을 넣는다.
     /// addRunManager (Phase 7-C): true면 [Battle]에 RunManager를 추가하고 화면(BattleUI·보상 칸)에 연결한다. (MainRun 전용)
     ///  false(기본)면 지금까지와 똑같다.
+    /// runZones (Phase 11-3): RunManager의 구역 맵 (첫 구역 → 최종 구역). 비어 있으면 직선 진행.
     /// </summary>
     private static void BuildScene(string scenePath, List<CardData> deck, List<EnemyData> enemyDatas, int playerMaxHp,
-                                   CardPool runRewardPool = null, bool addRunManager = false)
+                                   CardPool runRewardPool = null, bool addRunManager = false, List<MapData> runZones = null)
     {
         // 씬 열기 (지금 열린 씬에 저장 안 한 변경이 있으면 저장할지 먼저 묻는다)
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
@@ -440,7 +478,7 @@ public static class BattleUISceneBuilder
 
         if (addRunManager)
         {
-            AddRunManager(combat, canvas.GetComponent<BattleUI>(), runRewardPool);
+            AddRunManager(combat, canvas.GetComponent<BattleUI>(), runRewardPool, runZones);
         }
 
         // 키보드 충돌 방지: 모든 버튼·Selectable의 Navigation을 None으로 (방향키·Tab으로 UI가 움직이지 않게, 꺼진 결과 패널 버튼 포함)
@@ -868,7 +906,7 @@ public static class BattleUISceneBuilder
     /// RunManager 추가 (Phase 7-C, MainRun 전용). [Battle] 아래에 만들고 BattleUI·보상 칸에 연결한다.
     /// 런 시작은 RunManager가 하므로 CombatManager의 자동 시작은 끈다. (켜 두면 런이 두 번 시작된다)
     /// </summary>
-    private static void AddRunManager(CombatManager combat, BattleUI ui, CardPool rewardPool)
+    private static void AddRunManager(CombatManager combat, BattleUI ui, CardPool rewardPool, List<MapData> zones)
     {
         RunManager run = new GameObject("RunManager").AddComponent<RunManager>();
         run.transform.SetParent(combat.transform.parent, false);
@@ -878,6 +916,8 @@ public static class BattleUISceneBuilder
         run.rewardPool = rewardPool;
         run.rewardSeed = 0;          // 0 = 매번 무작위
         run.restAfterBattle = 2;     // Phase 8-B: 전투 2 보상 뒤에 휴식 (MainRun·MainRun_Test 둘 다 여기를 지난다)
+        // Phase 11-3: 구역 맵이 있으면 맵 모드. (totalBattles·restAfterBattle은 맵 모드에서 안 쓰지만 봇의 직선 진행이 쓴다)
+        run.zones = zones != null ? new List<MapData>(zones) : new List<MapData>();
         combat.startOnPlay = false;
 
         // Phase 8.5: 플레이 기록 (CSV). 게임 진행에는 영향을 주지 않는다
@@ -888,6 +928,10 @@ public static class BattleUISceneBuilder
         if (ui != null)
         {
             ui.runManager = run;
+            if (ui.mapUI != null)
+            {
+                ui.mapUI.runManager = run;   // Phase 11-3: 노드 클릭 → run.SelectNode(id)
+            }
             if (ui.rewardSlots != null)
             {
                 foreach (RewardCardSlotUI slot in ui.rewardSlots)
@@ -1140,6 +1184,9 @@ public static class BattleUISceneBuilder
         ui.restPanel = restPanel.gameObject;
         restPanel.gameObject.SetActive(false);
 
+        // --- 맵 패널 (Phase 11-3) --- 결과 패널보다 먼저 만들어 결과 패널이 위에 그려진다
+        CreateMapPanel(rootT, ui);
+
         // --- 가운데: 승리·패배 패널 (Phase 5-C) ---
         // 맨 마지막에 만들어 가장 위에 그려진다. 화면 전체를 덮는 반투명 판(Image)이 클릭을 받아서
         // 패널이 켜져 있는 동안 뒤의 카드·적·턴 종료 버튼은 눌리지 않는다. 처음에는 꺼 둔다.
@@ -1154,6 +1201,45 @@ public static class BattleUISceneBuilder
         resultPanel.gameObject.SetActive(false);
 
         return canvasObj;
+    }
+
+    /// <summary>
+    /// Phase 11-3: 맵 패널. 불투명 전체 화면(theme.background 알파 1)이라 뒤의 전투 화면을 완전히 가리고 클릭도 막는다.
+    /// 모든 씬에 만들어지지만 RunManager가 맵 모드이고 OnMap일 때만 BattleUI가 켠다. 처음에는 꺼 둔다.
+    /// 노드·연결선은 Play 중에 MapUI가 nodeArea 안에 만든다 (씬에 저장되지 않는다).
+    /// </summary>
+    private static void CreateMapPanel(Transform rootT, BattleUI ui)
+    {
+        RectTransform mapPanel = CreatePanel(rootT, "MapPanel", Vector2.zero, Vector2.one, UITheme.WithAlpha(theme.background, 1f));
+
+        // 상단 진행 문구 "제1구역 · 전투 2"
+        RectTransform progressRect = CreateEmpty(mapPanel, "MapProgressArea", new Vector2(0.06f, 0.86f), new Vector2(0.94f, 0.97f));
+        TextMeshProUGUI progressText = CreateText(progressRect, "MapProgressText", "", 44, TextAlignmentOptions.Center, titleFont);
+        Stretch(progressText.rectTransform, 0, 0);
+
+        // 노드·선 자리 (오른쪽 범례 자리를 비워 둔다)
+        RectTransform nodeArea = CreateEmpty(mapPanel, "MapNodeArea", new Vector2(0.06f, 0.14f), new Vector2(0.86f, 0.84f));
+
+        // 오른쪽 아래 범례: 종류 색 글자만 (Shop·Event는 맵에 없으므로 제외, Docs/27 Q4)
+        RectTransform legend = CreatePanel(mapPanel, "MapLegend", new Vector2(0.87f, 0.03f), new Vector2(0.98f, 0.25f), UITheme.WithAlpha(theme.surface, 1f));
+        legend.GetComponent<Image>().raycastTarget = false;
+        AddVerticalLayout(legend.gameObject, 12, 4);
+        legend.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
+        CreateText(legend, "LegendBattle", "전투", 28, TextAlignmentOptions.Center, boldFont).color = theme.text;   // 전투 노드는 panel 바탕 + text 글자
+        CreateText(legend, "LegendElite", "엘리트", 28, TextAlignmentOptions.Center, boldFont).color = theme.typeBuff;
+        CreateText(legend, "LegendRest", "휴식", 28, TextAlignmentOptions.Center, boldFont).color = theme.recovery;
+        CreateText(legend, "LegendBoss", "보스", 28, TextAlignmentOptions.Center, boldFont).color = theme.hp;
+
+        MapUI mapUI = mapPanel.gameObject.AddComponent<MapUI>();
+        mapUI.theme = theme;
+        mapUI.nodeArea = nodeArea;
+        mapUI.progressText = progressText;
+        mapUI.circleSprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");   // Unity 기본 둥근 그림 (없으면 null → 사각형)
+        // runManager 연결은 AddRunManager가 한다 (MainRun·MainRun_Test만)
+
+        ui.mapPanel = mapPanel.gameObject;
+        ui.mapUI = mapUI;
+        mapPanel.gameObject.SetActive(false);
     }
 
     /// <summary>
