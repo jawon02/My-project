@@ -9,7 +9,9 @@ public enum RunState
     BattleWon,    // 전투에서 이겼고, 카드 보상 선택(또는 건너뛰기)과 다음 전투를 기다리는 중 (Phase 7-B)
     Cleared,      // 마지막 전투까지 이김 = 런 클리어
     Failed,       // 전투에서 짐 = 런 실패
-    Resting       // 휴식 중: 체력 회복 또는 카드 1장 강화 중 하나를 고르기를 기다림 (Phase 8). 고르면 다음 전투 시작
+    Resting,      // 휴식 중: 체력 회복 또는 카드 1장 강화 중 하나를 고르기를 기다림 (Phase 8). 고르면 다음 전투 시작
+    OnMap         // 맵에서 다음 노드 선택을 기다림 (Phase 11)
+    // 주의: runState는 씬에 숫자로 저장되므로 새 상태는 반드시 맨 뒤에 추가한다 (중간에 넣으면 기존 값이 밀린다)
 }
 
 /// <summary>
@@ -19,6 +21,12 @@ public enum RunState
 ///  - 전투 사이에 초기화: 방어도, 상태 효과, 에너지, 더미·손패, 적, 로그, 대상 선택 ← StartBattle()이 처리
 ///
 /// 휴식 (Phase 8): restAfterBattle 번호의 전투 보상이 끝나면 Resting → RestHeal(회복) 또는 RestUpgrade(카드 1장 강화) 중 하나 → 다음 전투.
+///
+/// 맵 모드 (Phase 11): zones에 구역 맵이 1개 이상 있으면 "직선 진행" 대신 맵을 따라 진행한다.
+///  새 런 → OnMap(시작 노드만 선택 가능) → SelectNode → 전투(InBattle) 또는 휴식(Resting)
+///  → 보상·휴식이 끝나면 다시 OnMap → ... → 구역 끝 노드 승리·보상 뒤 다음 구역 → 최종 구역 끝(보스) 승리 = Cleared.
+///  맵 모드에서는 totalBattles·restAfterBattle을 쓰지 않는다 (휴식은 맵의 휴식 노드로만).
+///  zones가 비어 있거나 forceLinearMode가 켜져 있으면 지금까지와 똑같은 직선 진행이다.
 ///
 /// 사용법: CombatManager와 같은 씬에 두고 Combat 칸을 연결한다.
 ///         이 컴포넌트가 있는 씬에서는 CombatManager의 Start On Play를 꺼야 한다. (런 시작은 RunManager가 한다)
@@ -49,6 +57,21 @@ public class RunManager : MonoBehaviour
     public RunState runState = RunState.NotStarted;
     public int currentBattle = 0;      // 지금 몇 번째 전투인지 (1부터, 런 시작 전 0)
     public List<CardData> currentRewardOffer = new List<CardData>();   // 지금 제시 중인 보상 후보 (BattleWon일 때만 채워짐)
+
+    [Header("맵 (Phase 11)")]
+    public List<MapData> zones = new List<MapData>();   // 구역 맵 (첫 구역 → 최종 구역 순서). 비어 있으면 기존 직선 진행 (하위 호환)
+
+    // 봇 전용 런타임 설정: true면 zones가 있어도 직선 진행. 씬에 저장되지 않는다 (Docs/25 Q1)
+    [System.NonSerialized] public bool forceLinearMode = false;
+
+    /// <summary>맵 모드인지: 구역 맵이 있고, 직선 강제가 꺼져 있을 때</summary>
+    public bool IsMapMode => zones != null && zones.Count > 0 && !forceLinearMode;
+
+    [Header("맵 진행 상태 (확인용, Phase 11)")]
+    public int currentZone = 0;                          // 지금 구역 번호 (0부터)
+    public int currentNodeId = -1;                       // 지금(또는 방금 끝낸) 노드 id. -1 = 아직 이 구역에서 고른 노드 없음
+    public List<int> visitedNodeIds = new List<int>();   // 현재 구역에서 방문한 노드 id (구역이 바뀌면 비운다)
+    // "진행 중인 노드" = runState가 OnMap이 아니고 currentNodeId >= 0일 때의 currentNodeId (화면이 이 값으로 판단한다)
 
     private System.Random rewardRng;   // 보상 추첨용 난수 (새 런마다 rewardSeed로 새로 만든다)
 
@@ -92,16 +115,45 @@ public class RunManager : MonoBehaviour
             return;
         }
 
+        // (Phase 11) 맵 모드면 맵부터 검사한다. 잘못된 맵이면 런을 시작하지 않는다.
+        // 체력·덱을 초기화하기(StartRun) "전"에 검사해서, 실패하면 아무것도 바뀌지 않게 한다.
+        if (IsMapMode)
+        {
+            List<string> errors = new List<string>();
+            if (!MapData.ValidateZones(zones, errors))
+            {
+                foreach (string error in errors)
+                {
+                    Debug.LogError("[Run] 맵 오류: " + error);
+                }
+                Debug.LogError("[Run] 맵이 올바르지 않아 런을 시작하지 않는다.");
+                return;
+            }
+        }
+
         // 보상 난수를 새로 만든다. 시드 0이면 시계 값으로 무작위
         rewardRng = new System.Random(rewardSeed != 0 ? rewardSeed : System.Environment.TickCount);
         currentRewardOffer.Clear();
 
         combat.StartRun();
-        combat.StartBattle();
-        currentBattle = 1;
-        runState = RunState.InBattle;
-        IgnoreActionInputThisFrame();
-        Debug.Log("[Run] 새 런 시작 - 전투 " + currentBattle + "/" + totalBattles);
+        if (IsMapMode)
+        {
+            // 맵 모드: 전투를 바로 시작하지 않고, 첫 구역 맵에서 시작 노드 선택을 기다린다
+            currentBattle = 0;            // 아직 시작한 전투 없음 (전투를 실제로 시작할 때만 늘어난다)
+            currentZone = 0;
+            currentNodeId = -1;
+            visitedNodeIds.Clear();
+            runState = RunState.OnMap;
+            Debug.Log("[Run] 새 런 시작 - 맵 모드 (구역 1/" + zones.Count + " '" + CurrentMap.zoneName + "')");
+        }
+        else
+        {
+            combat.StartBattle();
+            currentBattle = 1;
+            runState = RunState.InBattle;
+            IgnoreActionInputThisFrame();
+            Debug.Log("[Run] 새 런 시작 - 전투 " + currentBattle + "/" + totalBattles);
+        }
     }
 
     /// <summary>
@@ -117,7 +169,7 @@ public class RunManager : MonoBehaviour
 
         if (combat.state == BattleState.Victory)
         {
-            if (currentBattle >= totalBattles)
+            if (IsRunEndingVictory())
             {
                 runState = RunState.Cleared;
                 currentRewardOffer.Clear();   // 마지막 전투 승리는 보상 없음
@@ -145,6 +197,7 @@ public class RunManager : MonoBehaviour
     /// (Phase 8) 휴식 조건이면 전투를 시작하지 않고 Resting으로 바꾸고 true 반환(보상 단계가 끝났다는 뜻).
     ///  다음 전투는 휴식에서 RestHeal / RestUpgrade 중 하나를 고를 때 시작된다.
     ///  Resting 상태에서 이 함수를 부르면 BattleWon이 아니므로 무시(false) → 휴식을 건너뛸 수 없다.
+    /// (Phase 11) 맵 모드에서는 다음 전투를 시작하지 않고 맵으로 돌아간다(OnMap). 이름은 봇·테스트 호환을 위해 그대로 둔다.
     /// </summary>
     public bool StartNextBattle()
     {
@@ -152,6 +205,13 @@ public class RunManager : MonoBehaviour
         {
             Debug.Log("[Run] 다음 전투를 시작할 수 없는 상태다. (" + runState + ")");
             return false;
+        }
+
+        // 맵 모드는 휴식 검사(restAfterBattle)보다 "먼저" 처리한다. 맵의 휴식은 휴식 노드로만 생긴다.
+        if (IsMapMode)
+        {
+            CompleteNode();
+            return true;
         }
 
         if (ShouldRestNow())
@@ -177,7 +237,14 @@ public class RunManager : MonoBehaviour
         combat.StartBattle();
         runState = RunState.InBattle;
         IgnoreActionInputThisFrame();
-        Debug.Log("[Run] 전투 " + currentBattle + "/" + totalBattles + " 시작");
+        if (IsMapMode)
+        {
+            Debug.Log("[Run] 전투 " + currentBattle + " (구역 " + (currentZone + 1) + ", 노드 " + currentNodeId + ") 시작");
+        }
+        else
+        {
+            Debug.Log("[Run] 전투 " + currentBattle + "/" + totalBattles + " 시작");
+        }
     }
 
     /// <summary>
@@ -188,6 +255,173 @@ public class RunManager : MonoBehaviour
     private bool ShouldRestNow()
     {
         return restAfterBattle > 0 && currentBattle == restAfterBattle && currentBattle < totalBattles;
+    }
+
+    /// <summary>
+    /// 지금 이긴 전투가 "런의 마지막 승리"인지 (승리 시 Cleared / BattleWon을 가르는 기준).
+    /// 맵 모드: 최종 구역이고 현재 노드가 그 구역의 끝 노드(최종 보스)일 때.
+    /// 직선 모드: 기존 그대로 currentBattle >= totalBattles.
+    /// </summary>
+    private bool IsRunEndingVictory()
+    {
+        if (IsMapMode)
+        {
+            MapData map = CurrentMap;
+            MapNode end = map != null ? map.GetEndNode() : null;
+            return IsFinalZone && end != null && currentNodeId == end.id;
+        }
+        return currentBattle >= totalBattles;
+    }
+
+    // ---------------------------------------------------------------
+    // 맵 (Phase 11) — 맵 화면(Phase 11-3)의 노드 버튼이 SelectNode를 부른다
+    // 맵 에셋(MapData)은 읽기만 한다. 방문·현재 노드 같은 진행 상태는 이 컴포넌트의 필드에만 저장한다.
+    // ---------------------------------------------------------------
+
+    /// <summary>지금 구역의 맵. 맵 모드가 아니거나 구역 번호가 범위 밖이면 null.</summary>
+    public MapData CurrentMap
+    {
+        get
+        {
+            if (!IsMapMode || currentZone < 0 || currentZone >= zones.Count)
+            {
+                return null;
+            }
+            return zones[currentZone];
+        }
+    }
+
+    /// <summary>지금 구역이 마지막(최종) 구역인지. 맵 모드가 아니면 false.</summary>
+    public bool IsFinalZone => IsMapMode && currentZone == zones.Count - 1;
+
+    /// <summary>현재 구역에서 이미 방문한 노드인지</summary>
+    public bool IsNodeVisited(int id)
+    {
+        return visitedNodeIds.Contains(id);
+    }
+
+    /// <summary>
+    /// 지금 고를 수 있는 노드 id 목록. 맵에서 선택을 기다릴 때(OnMap)만 채워지고, 그 외에는 빈 목록.
+    ///  - 이 구역에서 아직 고른 노드가 없으면(currentNodeId == -1): 구역의 시작 노드 1개
+    ///  - 아니면: 현재 노드의 nextIds 중 실제로 있고, 방문하지 않은 노드 (중복 id는 한 번만)
+    /// </summary>
+    public List<int> GetSelectableNodeIds()
+    {
+        List<int> result = new List<int>();
+        MapData map = CurrentMap;
+        if (runState != RunState.OnMap || map == null)
+        {
+            return result;
+        }
+
+        if (currentNodeId < 0)
+        {
+            MapNode start = map.GetStartNode();
+            if (start != null && !IsNodeVisited(start.id))
+            {
+                result.Add(start.id);
+            }
+            return result;
+        }
+
+        MapNode current = map.GetNode(currentNodeId);
+        if (current == null || current.nextIds == null)
+        {
+            return result;
+        }
+        foreach (int next in current.nextIds)
+        {
+            if (map.GetNode(next) != null && !IsNodeVisited(next) && !result.Contains(next))
+            {
+                result.Add(next);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 이 노드를 지금 고를 수 있는지. 맵 모드 + OnMap + 방문하지 않은 노드 + 선택 가능 목록에 있음.
+    /// (연결 규칙상 방문한 노드는 목록에 올 수 없지만, 안전을 위해 방문 여부를 따로 한 번 더 검사한다)
+    /// </summary>
+    public bool CanSelectNode(int id)
+    {
+        if (!IsMapMode || runState != RunState.OnMap)
+        {
+            return false;
+        }
+        if (IsNodeVisited(id))
+        {
+            return false;
+        }
+        return GetSelectableNodeIds().Contains(id);
+    }
+
+    /// <summary>
+    /// 노드를 고른다. 성공하면 true.
+    ///  - 전투(Battle·Elite·Boss): 전투 시작 → InBattle (currentBattle 1 증가)
+    ///  - 휴식(Rest): Resting (currentBattle 그대로) → RestHeal / RestUpgrade로 끝내면 맵으로 돌아온다
+    /// 고를 수 없는 노드(시작·연결이 아님, 없는 id, 방문함, 맵 대기 중이 아님)면 아무것도 하지 않는다(false).
+    /// </summary>
+    public bool SelectNode(int id)
+    {
+        if (!IsMapMode || combat == null)
+        {
+            Debug.Log("[Run] 맵 모드가 아니라서 노드를 고를 수 없다.");
+            return false;
+        }
+        if (!CanSelectNode(id))
+        {
+            Debug.Log("[Run] 노드 " + id + "은(는) 지금 고를 수 없다. (" + runState + ")");
+            return false;
+        }
+
+        MapNode node = CurrentMap.GetNode(id);
+        switch (node.type)
+        {
+            case MapNodeType.Battle:
+            case MapNodeType.Elite:
+            case MapNodeType.Boss:
+                currentNodeId = id;
+                visitedNodeIds.Add(id);
+                BeginNextBattle();   // 기존 전투 시작 공통 부분 (currentBattle 증가, InBattle)
+                return true;
+
+            case MapNodeType.Rest:
+                currentNodeId = id;
+                visitedNodeIds.Add(id);
+                currentRewardOffer.Clear();
+                runState = RunState.Resting;   // 기존 휴식 기능을 그대로 쓴다
+                Debug.Log("[Run] 휴식 노드 " + id + " (구역 " + (currentZone + 1) + ")");
+                return true;
+
+            default:
+                // 상점·이벤트는 아직 없다. (맵 검사에서 이미 막히지만 혹시 몰라 한 번 더 막는다)
+                Debug.Log("[Run] " + node.type + " 노드는 아직 지원하지 않는다.");
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// 노드 하나를 끝내고 맵으로 돌아간다. (보상 선택·건너뛰기, 휴식 회복·강화 뒤에 부른다)
+    /// 구역 끝 노드였고 마지막 구역이 아니면 다음 구역으로 넘어가서 그 구역의 시작 노드만 고를 수 있게 한다.
+    /// (최종 구역의 끝 노드 승리는 CheckBattleResult에서 이미 Cleared라 여기로 오지 않는다)
+    /// </summary>
+    private void CompleteNode()
+    {
+        currentRewardOffer.Clear();   // 보상 단계는 끝났으니 후보는 버린다
+
+        MapData map = CurrentMap;
+        MapNode end = map != null ? map.GetEndNode() : null;
+        if (end != null && currentNodeId == end.id && !IsFinalZone)
+        {
+            Debug.Log("[Run] 구역 " + (currentZone + 1) + " 완료");
+            currentZone++;
+            currentNodeId = -1;
+            visitedNodeIds.Clear();
+        }
+
+        runState = RunState.OnMap;
+        Debug.Log("[Run] 맵으로 돌아감 (구역 " + (currentZone + 1) + ", 선택 가능 노드 " + GetSelectableNodeIds().Count + "개)");
     }
 
     // ---------------------------------------------------------------
@@ -244,7 +478,14 @@ public class RunManager : MonoBehaviour
         player.Heal(amount);   // 0이면 아무 일도 없다
         Debug.Log("[Run] 휴식 - 체력 " + amount + " 회복 (" + player.currentHp + "/" + player.maxHp + ")");
 
-        BeginNextBattle();
+        if (IsMapMode)
+        {
+            CompleteNode();   // (Phase 11) 맵 모드: 맵으로 돌아간다
+        }
+        else
+        {
+            BeginNextBattle();
+        }
         // 다음 전투 시작(StartBattle)이 화면 로그를 비우므로, 휴식 로그는 시작한 "뒤에" 남긴다
         if (amount > 0)
         {
@@ -287,7 +528,14 @@ public class RunManager : MonoBehaviour
             return false;
         }
 
-        BeginNextBattle();
+        if (IsMapMode)
+        {
+            CompleteNode();   // (Phase 11) 맵 모드: 맵으로 돌아간다
+        }
+        else
+        {
+            BeginNextBattle();
+        }
         // 이름은 "+" 없는 원래 이름으로 남긴다
         BattleLog.Add("휴식: " + card.data.cardName + " 강화 (" + before + " → " + card.Value + ")");
         RestUpgraded?.Invoke(card, before, card.Value);   // 기록용 알림

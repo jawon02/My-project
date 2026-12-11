@@ -181,6 +181,7 @@ public static class AutoPlayMenu
 
         Random.InitState(seed);   // 카드 섞기 난수
         run.rewardSeed = seed;    // 보상 난수
+        run.forceLinearMode = true;   // (Phase 11) 봇은 기존 직선 진행으로 플레이한다. 런타임 전용이라 씬에 저장되지 않는다
         run.StartNewRun();
         recorder.ObserveRunState();
 

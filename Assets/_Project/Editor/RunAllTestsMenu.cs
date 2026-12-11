@@ -64,6 +64,7 @@ public static class RunAllTestsMenu
         new TestEntry(typeof(HandLayoutTest), 55),
         new TestEntry(typeof(RunStatsTest), 92),
         new TestEntry(typeof(MapDataTest), 61),
+        new TestEntry(typeof(MapFlowTest), 123),
     };
 
     // 테스트가 마지막에 남기는 결과 줄: "결과: PASS 15 / FAIL 0" 또는 "끝: PASS 75 / FAIL 0"
