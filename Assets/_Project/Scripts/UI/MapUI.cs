@@ -397,13 +397,20 @@ public class MapUI : MonoBehaviour
         return MapNodeVisual.Locked;
     }
 
-    /// <summary>"제1구역 · 전투 2" (구역 이름 = MapData, 전투 수 = RunManager.currentBattle). 맵이 없으면 빈 글자.</summary>
+    /// <summary>
+    /// "제1구역 · 전투 2" (구역 이름 = MapData, 전투 수 = RunManager.currentBattle). 맵이 없으면 빈 글자.
+    /// Phase 11-4 (Docs/28 Q1): 아직 첫 전투 전(currentBattle 0)이면 "제1구역 · 출발".
+    /// </summary>
     public static string GetProgressText(RunManager run)
     {
         MapData map = run != null ? run.CurrentMap : null;
         if (map == null)
         {
             return "";
+        }
+        if (run.currentBattle == 0)
+        {
+            return map.zoneName + " · 출발";
         }
         return map.zoneName + " · 전투 " + run.currentBattle;
     }

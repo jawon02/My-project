@@ -5,6 +5,13 @@ using System.IO;
 using System.Text;
 using UnityEngine;
 
+/// <summary>플레이 기록 종류 (Phase 11-4). 새 값은 맨 뒤에만 추가한다 (씬에 저장된 번호가 바뀌지 않게)</summary>
+public enum RunRecordMode
+{
+    Production,   // 정식 플레이 기록 → RunStats 폴더
+    Test          // 테스트 플레이 기록 → RunStats_Test 폴더
+}
+
 /// <summary>
 /// Phase 8.5 플레이 기록 (기록 전용). 런이 끝날 때마다 CSV 파일 1개를 저장한다.
 /// RunManager와 같은 오브젝트에 붙이고 combat, runManager를 연결한다. (씬 메뉴가 자동으로 해 준다)
@@ -13,6 +20,14 @@ using UnityEngine;
 ///  - 런·전투의 시작과 끝 = RunManager의 공개 상태(runState, currentBattle)를 매 프레임 관찰
 ///  - 피해·카드 사용·보상·휴식 = 게임 코드가 보내는 알림(event)을 받아서 더하기
 /// 게임 상태는 읽기만 한다. 기록 중 오류가 나도 에러 로그만 남기고 게임은 계속된다.
+///
+/// 저장 폴더 (Phase 11-4):
+///  - outputFolderOverride가 있으면 → 그 폴더 (봇·자동 테스트용, 모드와 상관없음)
+///  - 없으면 → persistentDataPath(또는 outputRootOverride) 아래 모드별 폴더
+///      Production = RunStats      (정식 플레이 기록. MainRun 기본값)
+///      Test       = RunStats_Test (테스트 플레이 기록. MainRun_Test 기본값)
+///  - 모드는 "저장할 때"의 recordMode를 따른다. 런 도중 Test로 바꾸면 그 판 전체가 Test 폴더에 저장된다.
+///  - RunSummary 줄 맨 끝에 SceneName(씬 이름)과 RecordMode(Production/Test)를 적는다. 다른 칸 순서는 그대로.
 /// </summary>
 [DefaultExecutionOrder(100)]   // RunManager.Update 뒤에 실행 → 승리·패배를 같은 프레임에 본다
 public class RunStatsRecorder : MonoBehaviour
@@ -25,7 +40,9 @@ public class RunStatsRecorder : MonoBehaviour
 
     [Header("설정")]
     public bool recordEnabled = true;           // 끄면 기록하지 않는다
-    public string outputFolderOverride = "";    // 테스트용 저장 폴더. 비면 persistentDataPath/RunStats
+    public string outputFolderOverride = "";    // 테스트·봇용 저장 폴더. 있으면 모드와 상관없이 이 폴더에 저장
+    public RunRecordMode recordMode = RunRecordMode.Production;   // MainRun에서 수치를 바꿔 테스트할 때는 Play 전에 Test로
+    public string outputRootOverride = "";      // 테스트용. 비면 Application.persistentDataPath (그 아래 모드별 폴더)
 
     // ---------------------------------------------------------------
     // 기록 데이터
@@ -463,7 +480,8 @@ public class RunStatsRecorder : MonoBehaviour
 
         try
         {
-            LastSavedPath = WriteNewFile(finished, BuildCsv(finished, result, DateTime.Now));
+            // 씬 이름과 기록 모드는 저장하는 순간의 값을 쓴다
+            LastSavedPath = WriteNewFile(finished, BuildCsv(finished, result, DateTime.Now, gameObject.scene.name, recordMode.ToString()));
             Debug.Log("[RunStats] 플레이 기록 저장 (" + result + "): " + LastSavedPath);
         }
         catch (Exception e)
@@ -472,7 +490,7 @@ public class RunStatsRecorder : MonoBehaviour
         }
     }
 
-    private static string BuildCsv(RunRecord data, string result, DateTime endTime)
+    private static string BuildCsv(RunRecord data, string result, DateTime endTime, string sceneName, string recordModeText)
     {
         int totalTurns = 0;
         foreach (BattleRecord b in data.battles)
@@ -482,9 +500,11 @@ public class RunStatsRecorder : MonoBehaviour
 
         // 기록 종류마다 열이 다르므로 종류별로 제목 줄을 둔다
         StringBuilder csv = new StringBuilder();
-        AddRow(csv, "RecordType", "RunId", "Result", "ReachedBattle", "FinalHp", "MaxHp", "DeckCount", "TotalTurns", "StartTime", "EndTime");
+        // Phase 11-4: SceneName·RecordMode는 맨 끝에만 붙인다 (기존 칸 번호가 바뀌지 않게)
+        AddRow(csv, "RecordType", "RunId", "Result", "ReachedBattle", "FinalHp", "MaxHp", "DeckCount", "TotalTurns", "StartTime", "EndTime",
+               "SceneName", "RecordMode");
         AddRow(csv, "RunSummary", data.runId, result, data.lastBattleNumber, data.lastHp, data.lastMaxHp, data.lastDeckCount, totalTurns,
-               TimeText(data.startTime), TimeText(endTime));
+               TimeText(data.startTime), TimeText(endTime), sceneName, recordModeText);
 
         AddRow(csv, "RecordType", "RunId", "Battle", "Enemies", "EnemyCount", "Turns", "StartHp", "EndHp",
                "TakenTotal", "TakenBlocked", "TakenHp", "DealtTotal", "DealtBlocked", "DealtHp", "OtherDamage", "Result");
@@ -547,11 +567,21 @@ public class RunStatsRecorder : MonoBehaviour
         return time.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>기록 모드별 폴더 이름. Production = "RunStats" (기존 폴더 그대로), Test = "RunStats_Test"</summary>
+    public static string GetModeFolderName(RunRecordMode mode)
+    {
+        return mode == RunRecordMode.Test ? "RunStats_Test" : "RunStats";
+    }
+
+    // 저장 폴더: override가 있으면 그 폴더, 없으면 (root 또는 persistentDataPath)/모드별 폴더
     private string GetFolder()
     {
-        return string.IsNullOrEmpty(outputFolderOverride)
-            ? Path.Combine(Application.persistentDataPath, "RunStats")
-            : outputFolderOverride;
+        if (!string.IsNullOrEmpty(outputFolderOverride))
+        {
+            return outputFolderOverride;   // 봇·자동 테스트 경로 (기존 동작)
+        }
+        string root = string.IsNullOrEmpty(outputRootOverride) ? Application.persistentDataPath : outputRootOverride;
+        return Path.Combine(root, GetModeFolderName(recordMode));
     }
 
     private static string FilePrefix(DateTime date)

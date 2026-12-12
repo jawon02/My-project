@@ -10,8 +10,8 @@ using UnityEngine.UI;
 /// 방법: 카드·맵(MapData)·RunManager·MapUI(임시 오브젝트)를 임시로 만들고 Refresh()를 직접 부른 뒤, 끝나면 지운다.
 ///       승리는 임시 처치 카드(0코스트 99)를 손패에 넣고 PlayCard (MapFlowTest와 같은 방식). 씬·에셋은 바뀌지 않는다.
 /// 전제: CombatManager의 Enemies 리스트에 적 2마리 (기존 테스트와 같은 구성)
-/// 기대 결과: PASS 78 / FAIL 0
-///  (A 13 / B 22 / C 6 / D 8 / E 10 / F 11 / G 8)
+/// 기대 결과: PASS 79 / FAIL 0
+///  (A 13 / B 22 / C 6 / D 8 / E 11 / F 11 / G 8)
 ///
 /// 테스트 맵
 ///  mapA (구역 1 "테스트 구역 1"): 0 전투(L0) → [1 전투(L1 lane0), 2 휴식(L1 lane1)] → 3 엘리트(L2) → 4 보스(L3)  (노드 5 · 선 5)
@@ -177,7 +177,9 @@ public class MapUITest : MonoBehaviour
         Debug.Log("--- E. 진행 문구 (휴식은 전투 수에 넣지 않는다) ---");
         NewMapRun();
         mapUI.Refresh();
-        CheckText("E1 시작 문구", MapUI.GetProgressText(run), "테스트 구역 1 · 전투 0");
+        // Phase 11-4: Docs/28 Q1 결정에 따라 기대값을 "· 전투 0" → "· 출발"로 바꿨다 (첫 전투 시작 후는 E2 "· 전투 1")
+        CheckText("E1 시작 문구 (첫 노드 전 = 출발)", MapUI.GetProgressText(run), "테스트 구역 1 · 출발");
+        CheckText("E1b 맵 상단 글자도 출발", mapUI.progressText.text, "테스트 구역 1 · 출발");
 
         ClickNode(0);
         CheckText("E2 전투 1 문구", MapUI.GetProgressText(run), "테스트 구역 1 · 전투 1");

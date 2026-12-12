@@ -12,8 +12,9 @@ using UnityEngine;
 ///
 /// 주의: G 구간은 일부러 오류를 만든다. "[RunStats] 기록 실패" 빨간 로그가 3줄 나오는 것이 정상이다.
 /// 전제: CombatManager의 Enemies 리스트에 적 2마리 (기존 테스트와 같은 구성)
-/// 기대 결과: PASS 92 / FAIL 0
-///  (A 2 / B 9 / C 47 / D 12 / E 12 / F 4 / G 6)
+/// 기대 결과: PASS 112 / FAIL 0
+///  (A 2 / B 9 / C 47 / D 12 / E 12 / F 4 / G 6 / H 20)
+/// H (Phase 11-4): 기록 모드(Production/Test)별 폴더, RunSummary 끝의 SceneName·RecordMode 칸
 /// </summary>
 public class RunStatsTest : MonoBehaviour
 {
@@ -77,6 +78,7 @@ public class RunStatsTest : MonoBehaviour
             TestRestart();
             TestFile();
             TestErrors();
+            TestRecordMode();
         }
         finally
         {
@@ -467,6 +469,86 @@ public class RunStatsTest : MonoBehaviour
         CheckBool("G6 recordEnabled 끄면 기록 없음", !recorder.IsRecording && FileCount() == files, true);
     }
 
+    // ===== H. 기록 모드별 폴더와 씬 이름·모드 칸 (Phase 11-4, Docs/28 Q2) =====
+    private void TestRecordMode()
+    {
+        Debug.Log("--- H. 기록 모드 (Production / Test) ---");
+        CheckText("H1 Production 폴더 이름", RunStatsRecorder.GetModeFolderName(RunRecordMode.Production), "RunStats");
+        CheckText("H2 Test 폴더 이름", RunStatsRecorder.GetModeFolderName(RunRecordMode.Test), "RunStats_Test");
+
+        // persistentDataPath 대신 임시 폴더 아래 root를 쓴다 (실제 기록 폴더는 건드리지 않는다)
+        string root = Path.Combine(folder, "root");
+        string prodFolder = Path.Combine(root, "RunStats");
+        string testFolder = Path.Combine(root, "RunStats_Test");
+        recorder.recordEnabled = true;   // G에서 껐던 기록을 다시 켠다
+        recorder.outputFolderOverride = "";
+        recorder.outputRootOverride = root;
+        recorder.recordMode = RunRecordMode.Production;
+        string sceneName = gameObject.scene.name;
+
+        // 1) Production: 오늘 날짜 001 가짜 기존 파일이 있으면 002로 저장 (덮어쓰기 없음)
+        Directory.CreateDirectory(prodFolder);
+        string today = System.DateTime.Now.ToString("yyyyMMdd");
+        string oldFile = Path.Combine(prodFolder, "RunStats_" + today + "_001.csv");
+        File.WriteAllText(oldFile, "기존 기록");
+        NewRun(0, 1);
+        string[] id = recorder.CurrentRunId.Split('_');   // 날짜_시각_순번
+        Win();
+        string path = recorder.LastSavedPath;
+        CheckText("H3 Production → RunStats 폴더", DirOf(path), FullDir(prodFolder));
+        CheckText("H4 기존 001 다음 번호(002)로 저장 (파일 이름|RunId 순번)",
+                  Path.GetFileName(path) + "|" + (id.Length > 2 ? id[2] : "?"),
+                  "RunStats_" + today + "_002.csv|002");
+        CheckText("H5 기존 파일 내용 그대로", File.ReadAllText(oldFile), "기존 기록");
+        Check("H6 RunStats_Test에는 파일 없음", CsvCount(testFolder), 0);
+
+        // CSV 칸: RunSummary 맨 끝에만 SceneName·RecordMode (기존 0~9번 칸은 그대로)
+        List<string[]> headers = ReadRows(path, "RecordType");
+        string[] summaryHeader = headers.Count > 0 ? headers[0] : new string[0];
+        Check("H7 RunSummary 제목 줄 12칸", summaryHeader.Length, 12);
+        CheckText("H8 제목 줄 0~9번 기존과 같음", JoinSafe(summaryHeader, 0, 9),
+                  "RecordType|RunId|Result|ReachedBattle|FinalHp|MaxHp|DeckCount|TotalTurns|StartTime|EndTime");
+        CheckText("H9 제목 줄 끝 두 칸", JoinSafe(summaryHeader, 10, 11), "SceneName|RecordMode");
+        List<string[]> summary = ReadRows(path, "RunSummary");
+        string[] values = summary.Count > 0 ? summary[0] : new string[0];
+        Check("H10 RunSummary 값 줄 12칸", values.Length, 12);
+        CheckText("H11 SceneName = 테스트를 실행한 씬", JoinSafe(values, 10, 10), sceneName);
+        CheckText("H12 RecordMode = Production", JoinSafe(values, 11, 11), "Production");
+        Check("H13 Battle 제목 줄 16칸 그대로", headers.Count > 1 ? headers[1].Length : 0, 16);
+
+        // 2) Test 모드
+        recorder.recordMode = RunRecordMode.Test;
+        NewRun(0, 1);
+        Win();
+        path = recorder.LastSavedPath;
+        CheckText("H14 Test → RunStats_Test 폴더", DirOf(path), FullDir(testFolder));
+        CheckText("H15 RecordMode = Test", SummaryCell(path, 11), "Test");
+
+        // 3) Production으로 시작해서 런 도중 Test로 바꾸면 → 그 판 전체가 Test
+        recorder.recordMode = RunRecordMode.Production;
+        NewRun(0, 1);
+        recorder.recordMode = RunRecordMode.Test;
+        Win();
+        path = recorder.LastSavedPath;
+        CheckText("H16 도중 Test 전환 → RunStats_Test 폴더", DirOf(path), FullDir(testFolder));
+        CheckText("H17 도중 Test 전환 → RecordMode = Test", SummaryCell(path, 11), "Test");
+        Check("H18 RunStats 폴더 파일 수 그대로 (기존 1 + Production 1)", CsvCount(prodFolder), 2);
+
+        // 4) outputFolderOverride가 있으면 모드와 상관없이 그 폴더 (봇 경로 보호)
+        string overrideFolder = Path.Combine(folder, "override");
+        recorder.outputFolderOverride = overrideFolder;
+        recorder.recordMode = RunRecordMode.Test;
+        NewRun(0, 1);
+        Win();
+        CheckText("H19 override 폴더에 저장 (Test 모드여도)", DirOf(recorder.LastSavedPath), FullDir(overrideFolder));
+        Check("H20 root 아래 파일 수 변화 없음", CsvCount(prodFolder) + CsvCount(testFolder), 4);
+
+        // 원래 설정으로 되돌린다
+        recorder.outputFolderOverride = folder;
+        recorder.outputRootOverride = "";
+        recorder.recordMode = RunRecordMode.Production;
+    }
+
     // ---------------------------------------------------------------
     // 준비 도우미
     // ---------------------------------------------------------------
@@ -611,6 +693,36 @@ public class RunStatsTest : MonoBehaviour
             }
         }
         return "없음";
+    }
+
+    // from~to 칸을 | 로 잇는다. 칸이 모자라면 "없음" (칸 수가 틀려도 테스트가 멈추지 않게)
+    private static string JoinSafe(string[] cells, int from, int to)
+    {
+        return cells.Length > to ? Join(cells, from, to) : "없음";
+    }
+
+    // RunSummary 값 줄의 index번 칸 (없으면 "없음")
+    private static string SummaryCell(string path, int index)
+    {
+        List<string[]> rows = File.Exists(path) ? ReadRows(path, "RunSummary") : new List<string[]>();
+        return rows.Count > 0 ? JoinSafe(rows[0], index, index) : "없음";
+    }
+
+    // 파일이 들어 있는 폴더 (경로 구분자 / \ 차이가 없도록 전체 경로로 맞춘다. 경로가 비면 "없음")
+    private static string DirOf(string path)
+    {
+        return string.IsNullOrEmpty(path) ? "없음" : FullDir(Path.GetDirectoryName(path));
+    }
+
+    private static string FullDir(string dir)
+    {
+        return Path.GetFullPath(dir).TrimEnd('\\', '/');
+    }
+
+    // 폴더 안 CSV 파일 수 (폴더가 없으면 0)
+    private static int CsvCount(string dir)
+    {
+        return Directory.Exists(dir) ? Directory.GetFiles(dir, "*.csv").Length : 0;
     }
 
     private int FileCount()

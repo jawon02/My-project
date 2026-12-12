@@ -478,7 +478,9 @@ public static class BattleUISceneBuilder
 
         if (addRunManager)
         {
-            AddRunManager(combat, canvas.GetComponent<BattleUI>(), runRewardPool, runZones);
+            // Phase 11-4: MainRun_Test는 테스트 기록(RunStats_Test), 그 외(MainRun)는 정식 기록(RunStats)
+            RunRecordMode recordMode = scenePath == MainRunTestScenePath ? RunRecordMode.Test : RunRecordMode.Production;
+            AddRunManager(combat, canvas.GetComponent<BattleUI>(), runRewardPool, runZones, recordMode);
         }
 
         // 키보드 충돌 방지: 모든 버튼·Selectable의 Navigation을 None으로 (방향키·Tab으로 UI가 움직이지 않게, 꺼진 결과 패널 버튼 포함)
@@ -906,7 +908,8 @@ public static class BattleUISceneBuilder
     /// RunManager 추가 (Phase 7-C, MainRun 전용). [Battle] 아래에 만들고 BattleUI·보상 칸에 연결한다.
     /// 런 시작은 RunManager가 하므로 CombatManager의 자동 시작은 끈다. (켜 두면 런이 두 번 시작된다)
     /// </summary>
-    private static void AddRunManager(CombatManager combat, BattleUI ui, CardPool rewardPool, List<MapData> zones)
+    private static void AddRunManager(CombatManager combat, BattleUI ui, CardPool rewardPool, List<MapData> zones,
+                                      RunRecordMode recordMode)
     {
         RunManager run = new GameObject("RunManager").AddComponent<RunManager>();
         run.transform.SetParent(combat.transform.parent, false);
@@ -924,6 +927,7 @@ public static class BattleUISceneBuilder
         RunStatsRecorder recorder = run.gameObject.AddComponent<RunStatsRecorder>();
         recorder.combat = combat;
         recorder.runManager = run;
+        recorder.recordMode = recordMode;   // Phase 11-4: 기록 폴더 구분 (Production = RunStats / Test = RunStats_Test)
 
         if (ui != null)
         {

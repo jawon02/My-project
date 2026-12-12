@@ -173,7 +173,10 @@ public class RunManager : MonoBehaviour
             {
                 runState = RunState.Cleared;
                 currentRewardOffer.Clear();   // 마지막 전투 승리는 보상 없음
-                Debug.Log("[Run] 런 클리어! (전투 " + currentBattle + "/" + totalBattles + ")");
+                // Phase 11-4: 맵 모드는 구역 정보로 출력 (로그 문구만 다르고 진행은 같다)
+                Debug.Log(IsMapMode
+                    ? "[Run] 런 클리어! (구역 " + (currentZone + 1) + "/" + zones.Count + " '" + (CurrentMap != null ? CurrentMap.zoneName : "") + "', 전투 " + currentBattle + ")"
+                    : "[Run] 런 클리어! (전투 " + currentBattle + "/" + totalBattles + ")");
             }
             else
             {
