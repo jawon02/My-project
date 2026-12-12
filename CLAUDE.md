@@ -1,4 +1,4 @@
-# CLAUDE.md — 수학 로그라이크 (Unity 6.2 / C#)
+# CLAUDE.md — 수학 로그라이크 (Unity 6.6 / 6000.6.2f1 / C#)
 
 이 파일은 Claude Code가 이 저장소에서 작업할 때마다 자동으로 읽는 규칙이다. 항상 한국어로 답한다.
 
@@ -43,10 +43,37 @@
 - 폰트 에셋(`Assets/_Project/Fonts/NotoSansKR-Regular SDF.asset`, `NotoSansKR-Bold SDF.asset`, `NotoSerifKR-Bold SDF.asset`)은 평소 커밋에서 제외하고 되돌리지도 않는다. (Dynamic 폰트라 Play할 때마다 자동으로 바뀜) 사용자가 "폰트 커밋해"라고 할 때만 별도 커밋으로 커밋·푸시한다.
 
 ## 테스트
-- Claude는 Unity를 직접 실행할 수 없다. 테스트는 사용자가 Unity 메뉴 `Tools > Math Roguelike > Run All Tests`로 한 번에 실행한다. (하나만 실행할 때는 컴포넌트 우클릭 → `Run Auto Test`)
+- Unity 에디터가 열려 있으면 아래 'Unity 에디터 직접 제어 규칙'으로 컴파일·테스트를 직접 확인한다. 연결이 안 되면 사용자에게 실행을 안내한다. 테스트는 사용자가 Unity 메뉴 `Tools > Math Roguelike > Run All Tests`로 한 번에 실행한다. (하나만 실행할 때는 컴포넌트 우클릭 → `Run Auto Test`)
 - 새 테스트를 만들면 `Assets/_Project/Editor/RunAllTestsMenu.cs`의 표에 기대 PASS 수와 함께 한 줄 추가하고, 사용자에게 SampleScene에 붙이도록 안내한다.
 - UI 배치를 바꿔 씬을 다시 만들어야 하면 `Tools > Math Roguelike > Build All Scenes` 실행을 안내한다.
 - 결과·에러는 Unity 콘솔 로그로 확인한다. 에디터 로그 파일: `Logs/Editor.log` (프로젝트 폴더 안)
   (Unity 6.2는 `%LOCALAPPDATA%\Unity\Editor\Editor.log`에 시작 부분만 쓰고 이후 로그는 이 파일에 쓴다)
   (사용자가 "로그 확인해"라고 하면 이 파일의 끝부분을 읽어서 PASS/FAIL 수와 에러를 정리한다)
 - 현재 회귀 기준값 (FAIL 0 기준): CombatantTest 15 / DataTest 12 / CardManagerTest 40 / PlayerControllerTest 37 / EnemyControllerTest 23 / CombatManagerTest 39 / CardUpgradeTest 40 / TargetSelectionTest 56 / StatusEffectTest 81 / EnemyBuffTest 55 / CardDescriptionTest 51 / InputTest 30 / RestartTest 25 / MathFormulaTest 178 / RunFlowTest 75 / CardRewardTest 85 / RestTest 97 / UIThemeTest 50 / CardFaceTest 51 / EnemySlotTest 69 / LastCalcTest 34 / PlayerStatusTest 27 / HandLayoutTest 55 / RunStatsTest 112 / MapDataTest 61 / MapFlowTest 123 / MapUITest 79 (합계 1600)
+
+## Unity 에디터 직접 제어 규칙 (Unity CLI + com.unity.pipeline)
+- 명령은 항상 `--project-path "C:\MathGame\My project"`를 붙이거나 프로젝트 폴더 안에서 실행해, 이 프로젝트의 열린 에디터에만 보낸다.
+- `script eval`처럼 C# 문자열 안에 큰따옴표가 들어가는 명령은 Bash 도구로 실행한다. (PowerShell 5.1은 안쪽 큰따옴표를 깨뜨려 인자 오류가 난다)
+- 에디터 조작 전에 `unity command editor status`로 확인한다. Play 중(`playMode` ≠ stopped)이거나 사용자가 다른 작업 중이면 먼저 물어본다. `blocked_by_dialog`면 멈추고 사용자에게 알린다.
+
+### 허용
+- 상태 확인: `unity status`, `editor status`, `console status`, `console get` (로그 읽기, 커서 `--since`/`--since-session` 사용)
+- 컴파일: `script recompile`, `script recompile_status` (에러를 읽고 코드 수정)
+- 테스트·기존 메뉴 실행: `script eval` 한 줄로 `EditorApplication.ExecuteMenuItem("Tools/Math Roguelike/...")` 호출 (Run All Tests, Build ... 같은 기존 메뉴만)
+- 값 읽기: `script eval` 한 줄로 값을 읽기만 하는 것
+- 확인용 Play 모드 진입·종료(`editor.playmode start/stop`)와 스크린샷(`capture`): 사용자가 요청했거나 수동 확인 단계일 때만
+- `editor set_auto_tick --enabled true` (에디터가 뒤에 있어도 컴파일이 진행되도록)
+
+### 금지
+- 에디터 명령(scene/gameobject/component/prefab/asset/material 등)으로 씬·GameObject·에셋을 직접 만들거나 고치거나 저장하는 것. 씬은 지금처럼 `Tools > Math Roguelike` 씬 메뉴 코드로만 만든다.
+- 패키지 설치·삭제·업그레이드, `unity pipeline install`, Project Settings 변경
+- 여러 줄 C# 파일을 만들어 실행하는 것 (`script run`, `script eval --file`, `AgentScripts/` 폴더 등). `script eval`은 한 줄짜리 메뉴 호출·값 읽기만
+- 사용자가 Play 중이거나 다른 작업 중일 때 에디터 조작 (먼저 물어볼 것)
+- 기존 "하지 말 것" 규칙(.meta/.unity/.asset 직접 편집, 요청 없는 커밋·푸시 등)은 그대로 적용
+
+### 작업 흐름
+- 코드 수정 후: `script recompile` → `recompile_status`가 completed/up_to_date이고 에러 0인지 확인 → Run All Tests 실행 → 콘솔의 `[전체 테스트] ... PASS/FAIL` 요약 줄과 error 로그를 읽어 결과까지 보고한다. 컴파일 실패 상태에서 돌린 테스트 결과는 인정하지 않는다.
+- 결과 보고 때 빨간 로그는 "의도된 로그"(RunStatsTest G 구간 `[RunStats]` 3줄, MapFlowTest L 구간 `[Run]`)와 "진짜 에러"로 나눈다.
+- 씬 메뉴(Build All Scenes 등) 재실행이 필요한 단계는 실행 전에 사용자에게 알리고 실행한다.
+- 에디터에 연결이 안 되면(종료됨 등) 기존 방식대로 사용자에게 Run All Tests 실행을 안내하고 `Logs/Editor.log`를 읽는다.
+- 수동 플레이 판단(재미, 화면 느낌)은 계속 사용자가 한다.
