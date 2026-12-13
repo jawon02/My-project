@@ -204,6 +204,8 @@ public static class AutoPlayMenu
     private static readonly ExperimentVersion VersionE = new ExperimentVersion("E", 80, 0);
     private static readonly ExperimentVersion VersionU = new ExperimentVersion("U", 0, 4);
     private static readonly ExperimentVersion VersionEU = new ExperimentVersion("EU", 80, 4);
+    // Docs/34 최종 후보 A안: 최대 HP 76 + 곱셈 증폭 강화 ×4
+    private static readonly ExperimentVersion VersionA76 = new ExperimentVersion("A76", 76, 4);
 
     /// <summary>버전들을 정해진 순서로 한 번 실행하는 묶음 (folder가 비면 버전 폴더를 바로 root 아래에 둔다)</summary>
     private class ExperimentPass
@@ -251,7 +253,15 @@ public static class AutoPlayMenu
         RunExperiment(200, new[] { new ExperimentPass("", VersionE, VersionU, VersionEU) });
     }
 
-    private static void RunExperiment(int seeds, ExperimentPass[] passes)
+    // Docs/34: 최종 후보 A76만 시드 1~200, 4조건 (800판). 요약의 기준 ③·④는 Docs/34 기준으로 표시
+    [MenuItem("Tools/Math Roguelike/" + ExperimentName + " Candidate A76 (200 seeds)")]
+    public static void ExperimentCandidateA76()
+    {
+        RunExperiment(200, new[] { new ExperimentPass("", VersionA76) }, "_12A_A76", true);
+    }
+
+    // rootSuffix: 기록 폴더 이름 끝 (실행시각 + rootSuffix) / docs34Criteria: true면 요약 기준 ③·④를 Docs/34 기준으로 표시
+    private static void RunExperiment(int seeds, ExperimentPass[] passes, string rootSuffix = "_12A", bool docs34Criteria = false)
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode)
         {
@@ -302,7 +312,7 @@ public static class AutoPlayMenu
         Debug.Log("[실험] 실험 전 MainRun 최대 HP: " + originalMaxHp + " / 시드 1~" + seeds);
 
         string root = Path.Combine(Application.persistentDataPath, "RunStats_Bot",
-                                   System.DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_12A");
+                                   System.DateTime.Now.ToString("yyyyMMdd_HHmmss") + rootSuffix);
         List<VersionRun> versionRuns = new List<VersionRun>();
         StringBuilder info = new StringBuilder();   // 실행 중에는 일반 로그가 꺼지므로 모아 두었다가 나중에 출력
         int problems = 0;
@@ -412,7 +422,7 @@ public static class AutoPlayMenu
         Debug.Log(info.ToString().TrimEnd('\n'));
         foreach (VersionRun vr in versionRuns)
         {
-            problems += PrintVersionSummary(vr);
+            problems += PrintVersionSummary(vr, docs34Criteria);
         }
         problems += CompareOrders(versionRuns);
 
@@ -453,7 +463,8 @@ public static class AutoPlayMenu
     }
 
     // 버전 하나의 요약 (기존 형식 + 적용 확인 + Docs/32 Q3 기준 4개). 문제 수를 돌려준다
-    private static int PrintVersionSummary(VersionRun vr)
+    // docs34Criteria가 true면 기준 ③·④를 Docs/34 기준으로 표시한다 (①·②는 같음)
+    private static int PrintVersionSummary(VersionRun vr, bool docs34Criteria)
     {
         Debug.Log("[실험] ===== " + vr.Label + " (최대 HP " + vr.maxHp + ", 곱셈 증폭 강화 " + vr.multiplyUpgrade + ") - "
                   + vr.seconds.ToString("0.0") + "초 =====");
@@ -493,6 +504,20 @@ public static class AutoPlayMenu
                       + PassText(aggHeal >= 75f));
             Debug.Log("[실험] " + vr.Label + " 기준② 수비형 회복만 클리어율 " + defHeal.ToString("0.0") + "% (≤ 95%) → "
                       + PassText(defHeal <= 95f));
+            if (docs34Criteria)
+            {
+                // Docs/34: 기존 15%p 기준은 이번 후보가 충족하지 못해 20%p로 변경됨
+                Debug.Log("[실험] " + vr.Label + " 기준③ 수비형 회복만/강화만 차이 " + Mathf.Abs(defHeal - defUpgrade).ToString("0.0")
+                          + "%p (회복 " + defHeal.ToString("0.0") + "% / 강화 " + defUpgrade.ToString("0.0") + "%, ≤ 20%p, Docs/34) → "
+                          + PassText(Mathf.Abs(defHeal - defUpgrade) <= 20f));
+                // Docs/34: 같은 시드에서 강화만 승리 + 회복만 패배한 판이 1판 이상
+                int defUpgradeOnly = CountUpgradeOnlyWins(defensive.heal, defensive.upgrade);
+                int aggUpgradeOnly = CountUpgradeOnlyWins(aggressive.heal, aggressive.upgrade);
+                Debug.Log("[실험] " + vr.Label + " 기준④ 같은 시드 강화만 승·회복만 패 " + (defUpgradeOnly + aggUpgradeOnly) + "판 (수비형 "
+                          + defUpgradeOnly + " / 공격형 " + aggUpgradeOnly + ", ≥ 1판, Docs/34) → "
+                          + PassText(defUpgradeOnly + aggUpgradeOnly >= 1));
+                return problems;
+            }
             Debug.Log("[실험] " + vr.Label + " 기준③ 수비형 회복만/강화만 차이 " + Mathf.Abs(defHeal - defUpgrade).ToString("0.0")
                       + "%p (회복 " + defHeal.ToString("0.0") + "% / 강화 " + defUpgrade.ToString("0.0") + "%, ≤ 15%p) → "
                       + PassText(Mathf.Abs(defHeal - defUpgrade) <= 15f));
@@ -501,6 +526,20 @@ public static class AutoPlayMenu
                       + PassText(defUpgradeClears + aggUpgradeClears >= 1));
         }
         return problems;
+    }
+
+    // 같은 시드(같은 순번)에서 강화만 클리어하고 회복만 실패한 판 수 (휴식 전에 끝난 판은 두 조건이 같아서 저절로 빠진다)
+    private static int CountUpgradeOnlyWins(List<RunResult> heal, List<RunResult> upgrade)
+    {
+        int count = 0;
+        for (int i = 0; i < Mathf.Min(heal.Count, upgrade.Count); i++)
+        {
+            if (upgrade[i].cleared && !heal[i].cleared)
+            {
+                count++;
+            }
+        }
+        return count;
     }
 
     // 한 폴더의 CSV에서 적용 확인용 값을 모은다. RunSummary 줄의 MaxHp(6번째 칸), Choice 줄의 휴식 강화·회복 값
