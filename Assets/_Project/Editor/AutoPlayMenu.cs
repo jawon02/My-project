@@ -181,8 +181,10 @@ public static class AutoPlayMenu
     private const string MultiplyAssetPath = "Assets/_Project/Data/Cards/MathMultiply.asset";
     private const string MultiplyCardName = "곱셈 증폭";
     private const int ExpectedMultiplyValue = 2;              // 실험 전 정식 값 (다르면 이전 실험 값이 남은 것으로 보고 멈춘다)
-    private const int ExpectedMultiplyUpgradedValue = 3;
-    private const string ExpectedMultiplyUpgradedText = "×3";
+    // Phase 12-A A76 정식 적용(Docs/39) 이후 기준값. 12-A 실험 버전 표(B0/E/U/EU/A76)는 A76 적용 전 기준의 기록용이며,
+    // 지금 다시 실행하면 덮어쓰기 없음(0)이 A76 값을 뜻한다
+    private const int ExpectedMultiplyUpgradedValue = 4;
+    private const string ExpectedMultiplyUpgradedText = "×4";
 
     /// <summary>실험 버전 하나. 0이면 그 값은 덮어쓰지 않는다</summary>
     private class ExperimentVersion

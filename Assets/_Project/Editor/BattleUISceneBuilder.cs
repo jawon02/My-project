@@ -50,6 +50,7 @@ public static class BattleUISceneBuilder
     private const int Phase4PlayerMaxHp = 20;   // 테스트 구성 씬의 Player에만 적용 (패배 화면 확인용, 정식 값 70은 그대로)
     private const string Phase6ScenePath = "Assets/Scenes/BattleUITest_Phase6.unity";   // Phase 6-C 수학 카드 테스트 씬
     private const string MainRunScenePath = "Assets/Scenes/MainRun.unity";                // Phase 7-C 정식 런 씬
+    private const int MainRunPlayerMaxHp = 76;  // Phase 12-A A76 정식 적용 (Docs/39). MainRun 씬 Player에만 적용 (코드 기본값 70은 그대로)
     private const string StandardPoolPath = "Assets/_Project/Data/Pools/StandardCardPool.asset";   // 정식 보상 카드 풀
     private const int RewardSlotCount = 3;                                                // 보상 카드 칸 수
     private const int RestSlotCount = 15;                                                 // 휴식 강화 후보 카드 칸 수 (Phase 8-B, 5열 × 3줄)
@@ -157,7 +158,7 @@ public static class BattleUISceneBuilder
 
     /// <summary>
     /// 정식 런 씬 (Phase 7-C): Build Battle UI Scene과 같은 구성 + RunManager.
-    /// 정식 시작 덱 10장, 슬라임 2, 체력 70(기본값), 전투 3번, 보상 풀 = Data/Pools/StandardCardPool, 보상 시드 0(무작위).
+    /// 정식 시작 덱 10장, 슬라임 2, 체력 76(Phase 12-A A76, 이 씬 Player에만 적용), 전투 3번, 보상 풀 = Data/Pools/StandardCardPool, 보상 시드 0(무작위).
     /// 런 시작은 RunManager가 한다 (CombatManager.startOnPlay = false → 런이 두 번 시작되지 않게).
     /// </summary>
     [MenuItem("Tools/Math Roguelike/Build MainRun Scene")]
@@ -185,7 +186,7 @@ public static class BattleUISceneBuilder
             return;
         }
 
-        BuildScene(MainRunScenePath, startingDeck, new List<EnemyData> { slime, slime }, 0, pool, true, zones);
+        BuildScene(MainRunScenePath, startingDeck, new List<EnemyData> { slime, slime }, MainRunPlayerMaxHp, pool, true, zones);
     }
 
     /// <summary>
