@@ -14,6 +14,12 @@ public class EnemyController : MonoBehaviour
     [Header("적 데이터 (EnemyData 에셋을 연결)")]
     public EnemyData data;
 
+    [Header("패턴 시작 위치 (Phase 13-A)")]
+    // 전투 시작 때 행동 패턴의 몇 번째 행동부터 시작할지 (0 = 처음부터, 지금까지와 같음)
+    // 이 적 오브젝트(인스턴스)마다 따로 가진다. 두 칸이 같은 EnemyData를 써도 서로 영향을 주지 않는다.
+    // 패턴 길이보다 크거나 음수여도 InitBattle에서 순환시켜 안전한 번호로 바꾼다. (예: 패턴 3개면 3→0, -1→2)
+    public int patternStartIndex = 0;
+
     [Header("현재 상태 (확인용)")]
     public Combatant combatant = new Combatant();   // 체력, 방어도
     public int turnIndex = 0;                       // 지금까지 실행한 행동 횟수 (다음 행동 번호)
@@ -54,6 +60,19 @@ public class EnemyController : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 시작 위치를 패턴 길이 안의 번호(0 ~ 길이-1)로 바꾼다. 패턴이 비어 있으면 0.
+    /// 음수도 뒤에서부터 순환한다. 예) 길이 3: 2→2, 3→0, -1→2, -4→2
+    /// </summary>
+    public static int WrapStartIndex(int value, int length)
+    {
+        if (length <= 0)
+        {
+            return 0;
+        }
+        return ((value % length) + length) % length;   // C#의 %는 음수를 그대로 남기므로 길이를 한 번 더해 양수로 만든다
+    }
+
     // ---------------------------------------------------------------
     // 전투 시작
     // ---------------------------------------------------------------
@@ -71,7 +90,8 @@ public class EnemyController : MonoBehaviour
 
         combatant.Init(data.maxHp);   // 체력 가득, 방어도 0, 상태 효과 없음
         combatant.displayName = data.enemyName;   // 로그용 이름 (CombatManager가 "1번 슬라임"처럼 번호를 붙여 덮어쓴다)
-        turnIndex = 0;
+        int patternCount = (data.actionPattern != null) ? data.actionPattern.Count : 0;
+        turnIndex = WrapStartIndex(patternStartIndex, patternCount);   // 시작 위치부터 (기본 0 = 처음부터)
         RefreshPreview();
         Debug.Log("[Enemy] " + data.enemyName + " 등장 - 체력 " + combatant.currentHp + "/" + combatant.maxHp
                   + " / 행동 예고: " + nextActionPreview);

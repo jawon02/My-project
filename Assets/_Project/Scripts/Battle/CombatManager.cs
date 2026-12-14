@@ -28,6 +28,12 @@ public enum BattleState
 /// 공격 대상 (Phase 3):
 ///  카드의 Target Type을 보고 대상을 정한다. 단일 = 선택된 적 / 전체 = 살아 있는 모든 적 / 무작위 = 살아 있는 적 중 1명.
 ///  적 번호는 Enemies 리스트의 칸 번호로 고정이다. (0번 칸 = 1번 적, 적이 죽어도 번호가 바뀌지 않는다)
+///
+/// 적 구성 (Phase 13-A):
+///  SetEncounter로 전투 시작 "전"에 칸마다 적 데이터·패턴 시작 위치를 바꿀 수 있다.
+///  적 데이터가 없는(null) 칸은 "이번 전투 불참"이다: StartBattle에서 꺼지고 livingEnemies에 들어가지 않는다.
+///  (대상 선택·전체/무작위 공격·적 턴·아군 행동은 모두 livingEnemies 기준이라 불참 칸은 자동으로 빠진다)
+///  ResetToDefaultEncounter는 씬에 원래 있던 구성(시작 위치 0)으로 되돌린다.
 /// </summary>
 public class CombatManager : MonoBehaviour
 {
@@ -46,6 +52,12 @@ public class CombatManager : MonoBehaviour
     public List<EnemyController> livingEnemies = new List<EnemyController>(); // 살아 있는 적 (순서 유지)
     public int selectedEnemyIndex = -1;   // 단일 공격 대상: Enemies 리스트의 칸 번호 (0부터). -1 = 선택 없음
     public int lastActionInputFrame = -1; // 마지막으로 "카드 사용 / 턴 종료" 입력을 처리한 프레임 번호 (중복 입력 방지, -1 = 없음)
+
+    // (Phase 13-A) 적 구성 교체 전의 원래 구성 (칸마다 EnemyData). 씬 파일에는 저장하지 않는다.
+    // 교체(SetEncounter)할 때만 저장하고, 되돌리면(ResetToDefaultEncounter) 잊는다.
+    // 교체를 한 번도 안 하면 적 데이터는 전혀 건드리지 않는다. (기존 테스트가 데이터를 잠깐 바꿔 써도 안전)
+    [System.NonSerialized] private List<EnemyData> defaultEnemyDatas = new List<EnemyData>();
+    [System.NonSerialized] private bool encounterReplaced = false;
 
     // (Phase 8.5) 기록용 알림: 카드 사용이 성공했을 때만 1번 (숫자키·마우스 공통)
     public event System.Action<CardInstance> CardPlayed;
@@ -242,6 +254,72 @@ public class CombatManager : MonoBehaviour
     }
 
     // ---------------------------------------------------------------
+    // 적 구성 (Phase 13-A) — 반드시 StartBattle "전"에 부른다
+    // ---------------------------------------------------------------
+
+    /// <summary>
+    /// 다음 전투의 적 구성을 바꾼다. 칸 i(왼쪽부터)에 datas[i]와 시작 위치 startIndices[i]를 넣는다.
+    ///  - datas[i]가 있으면 그 적이 참가 (시작 위치가 목록에 없으면 0)
+    ///  - datas가 칸보다 적거나 datas[i]가 비어 있으면 그 칸은 이번 전투 불참 (data = null)
+    ///  - datas가 칸 수보다 많으면 경고를 남기고 넘치는 적은 무시한다
+    /// </summary>
+    public void SetEncounter(List<EnemyData> datas, List<int> startIndices)
+    {
+        // 처음 바꾸는 것이면 지금 구성(= 씬의 원래 구성)을 기억해 둔다
+        if (!encounterReplaced)
+        {
+            defaultEnemyDatas.Clear();
+            foreach (EnemyController enemy in enemies)
+            {
+                defaultEnemyDatas.Add(enemy != null ? enemy.data : null);
+            }
+            encounterReplaced = true;
+        }
+
+        int count = (datas != null) ? datas.Count : 0;
+        if (count > enemies.Count)
+        {
+            Debug.LogWarning("[Combat] 적 구성 " + count + "마리가 적 칸 수(" + enemies.Count + ")보다 많다. 넘치는 적은 무시한다.");
+        }
+
+        for (int i = 0; i < enemies.Count; i++)
+        {
+            EnemyController enemy = enemies[i];
+            if (enemy == null)
+            {
+                continue;
+            }
+            EnemyData data = (i < count) ? datas[i] : null;
+            enemy.data = data;   // null = 이번 전투 불참
+            bool hasStart = data != null && startIndices != null && i < startIndices.Count;
+            enemy.patternStartIndex = hasStart ? startIndices[i] : 0;
+        }
+    }
+
+    /// <summary>
+    /// 적 구성을 씬의 원래 구성으로 되돌린다. 모든 칸의 시작 위치는 0.
+    /// 교체한 적이 없으면 적 데이터는 건드리지 않는다.
+    /// </summary>
+    public void ResetToDefaultEncounter()
+    {
+        for (int i = 0; i < enemies.Count; i++)
+        {
+            EnemyController enemy = enemies[i];
+            if (enemy == null)
+            {
+                continue;
+            }
+            if (encounterReplaced && i < defaultEnemyDatas.Count)
+            {
+                enemy.data = defaultEnemyDatas[i];
+            }
+            enemy.patternStartIndex = 0;
+        }
+        encounterReplaced = false;
+        defaultEnemyDatas.Clear();
+    }
+
+    // ---------------------------------------------------------------
     // 전투 시작
     // ---------------------------------------------------------------
 
@@ -269,8 +347,14 @@ public class CombatManager : MonoBehaviour
             {
                 continue;
             }
+            if (enemy.data == null)
+            {
+                // (Phase 13-A) 적 데이터가 없는 칸 = 이번 전투 불참. 숨기고 살아 있는 적 리스트에 넣지 않는다.
+                enemy.gameObject.SetActive(false);
+                continue;
+            }
             enemy.gameObject.SetActive(true);
-            enemy.InitBattle();                                  // 체력·방어도·상태 효과 초기화
+            enemy.InitBattle();                                 // 체력·방어도·상태 효과 초기화
             enemy.combatant.displayName = EnemyLabel(enemy);     // 로그용 이름 (예: "1번 슬라임")
             enemy.allies = livingEnemies;   // 아군 행동(AllyBuff·AllyHeal)의 대상 후보 = 살아 있는 적 리스트 (같은 리스트를 공유)
             livingEnemies.Add(enemy);   // 리스트 순서 그대로 (= 왼쪽부터)

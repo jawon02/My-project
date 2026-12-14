@@ -31,8 +31,11 @@ public class MapNode
     public int lane;                                 // 같은 줄 안의 칸 번호 (화면 배치용)
     public List<int> nextIds = new List<int>();      // 다음에 갈 수 있는 노드 id (비어 있으면 구역의 끝 노드)
 
-    // 노드별 적 교체는 콘텐츠 Phase에서 구현한다. 지금은 쓰지 않는다. (모든 전투는 기존 슬라임 2마리)
+    // (Phase 13-A) 이 노드 전투의 적 구성 (왼쪽 칸부터, 최대 MapData.MaxEnemiesPerNode마리)
+    // 비어 있으면 기본 구성(씬의 적)으로 싸운다. 맵 모드에서만 쓰인다. (직선 진행은 항상 기본 구성)
     public List<EnemyData> enemies = new List<EnemyData>();
+    // 적마다 행동 패턴 시작 위치 (enemies와 같은 순서). 비어 있거나 모자라면 그 적은 0
+    public List<int> enemyStartIndices = new List<int>();
 }
 
 /// <summary>
@@ -45,6 +48,9 @@ public class MapNode
 [CreateAssetMenu(menuName = "Game/Map", fileName = "NewMap")]
 public class MapData : ScriptableObject
 {
+    /// <summary>노드 하나의 최대 적 수 (Docs/42 "적 최대 수는 2마리" — 전투 화면의 적 칸 수)</summary>
+    public const int MaxEnemiesPerNode = 2;
+
     [Header("기본 정보")]
     public string zoneName = "새 구역";
 
@@ -256,6 +262,28 @@ public class MapData : ScriptableObject
             else
             {
                 byPlace.Add(place, node);
+            }
+        }
+
+        // 4-1) (Phase 13-A) 노드 적 구성 (추가 검사). 적 목록이 비어 있는 노드(기본 구성)는 통과
+        foreach (MapNode node in valid)
+        {
+            int enemyCount = (node.enemies != null) ? node.enemies.Count : 0;
+            if (enemyCount > MaxEnemiesPerNode)
+            {
+                errors.Add(head + "노드 " + node.id + ": 적이 " + enemyCount + "마리 (최대 " + MaxEnemiesPerNode + "마리)");
+            }
+            for (int k = 0; k < enemyCount; k++)
+            {
+                if (node.enemies[k] == null)
+                {
+                    errors.Add(head + "노드 " + node.id + ": 적 목록 " + (k + 1) + "번째가 비어 있음(null)");
+                }
+            }
+            int startCount = (node.enemyStartIndices != null) ? node.enemyStartIndices.Count : 0;
+            if (startCount > enemyCount)
+            {
+                errors.Add(head + "노드 " + node.id + ": 시작 위치 수(" + startCount + ")가 적 수(" + enemyCount + ")보다 많음");
             }
         }
 

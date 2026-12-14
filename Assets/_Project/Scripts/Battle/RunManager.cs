@@ -135,6 +135,9 @@ public class RunManager : MonoBehaviour
         rewardRng = new System.Random(rewardSeed != 0 ? rewardSeed : System.Environment.TickCount);
         currentRewardOffer.Clear();
 
+        // (Phase 13-A) 새 런은 항상 기본 적 구성에서 시작한다. (지난 런의 노드 구성이 남지 않도록)
+        // 직선 진행은 원래 기본 구성만 쓰므로 결과가 같다.
+        combat.ResetToDefaultEncounter();
         combat.StartRun();
         if (IsMapMode)
         {
@@ -386,6 +389,16 @@ public class RunManager : MonoBehaviour
             case MapNodeType.Boss:
                 currentNodeId = id;
                 visitedNodeIds.Add(id);
+                // (Phase 13-A) 노드에 적 목록이 있으면 그 구성으로, 없으면 기본 구성(씬의 적)으로 싸운다.
+                // 앞 노드에서 구성을 바꿨더라도 빈 노드에서는 기본으로 돌아온다.
+                if (node.enemies != null && node.enemies.Count > 0)
+                {
+                    combat.SetEncounter(node.enemies, node.enemyStartIndices);
+                }
+                else
+                {
+                    combat.ResetToDefaultEncounter();
+                }
                 BeginNextBattle();   // 기존 전투 시작 공통 부분 (currentBattle 증가, InBattle)
                 return true;
 
