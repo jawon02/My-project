@@ -151,6 +151,7 @@ GameObject:
   - component: {fileID: 155731920}
   - component: {fileID: 155731921}
   - component: {fileID: 155731922}
+  - component: {fileID: 155731923}
   m_Layer: 0
   m_Name: CombatManager
   m_TagString: Untagged
@@ -478,6 +479,19 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: bd7e0fdc169a0c247975bc6bc443c6a9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EncounterTest
+  combat: {fileID: 0}
+--- !u!114 &155731923
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 155731898}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 35895272bed633e43987871571473a0f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EnemyRosterTest
   combat: {fileID: 0}
 --- !u!1 &300289436
 GameObject:

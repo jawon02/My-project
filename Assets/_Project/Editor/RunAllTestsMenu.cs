@@ -67,6 +67,7 @@ public static class RunAllTestsMenu
         new TestEntry(typeof(MapFlowTest), 123),
         new TestEntry(typeof(MapUITest), 79),
         new TestEntry(typeof(EncounterTest), 58),
+        new TestEntry(typeof(EnemyRosterTest), 107),
     };
 
     // 테스트가 마지막에 남기는 결과 줄: "결과: PASS 15 / FAIL 0" 또는 "끝: PASS 75 / FAIL 0"
