@@ -151,8 +151,9 @@ public static class AutoPlayMenu
 
     // 한 조건(회복만 / 강화만)을 시드 1번부터 runs판 플레이한다. 사용자가 취소하면 false
     // startMaxHp: 매 판 시작 전에 플레이어 최대 HP로 넣을 값 (기존 메뉴는 씬의 원래 값, 실험은 덮어쓰기 값)
+    // route: (Phase 13-C) 맵 경로 봇이 고를 노드 id 순서. null이면 기존 직선 진행 (기존 메뉴는 넘기지 않는다)
     private static bool PlayCondition(RunManager run, RunStatsRecorder recorder, BotStyle style, bool chooseUpgrade,
-                                      string folder, List<RunResult> results, int runs, int startMaxHp)
+                                      string folder, List<RunResult> results, int runs, int startMaxHp, int[] route = null)
     {
         recorder.outputFolderOverride = folder;
         recorder.OnEnable();   // Play 모드가 아니면 Unity가 부르지 않으므로 직접 부른다
@@ -165,7 +166,7 @@ public static class AutoPlayMenu
                 completed = false;
                 break;
             }
-            results.Add(PlayRun(run, recorder, style, seed, chooseUpgrade, startMaxHp));
+            results.Add(PlayRun(run, recorder, style, seed, chooseUpgrade, startMaxHp, route));
         }
         recorder.OnDisable();   // 폴더를 바꾸기 전에 중단된 판이 남아 있으면 저장한다
         return completed;
@@ -655,11 +656,313 @@ public static class AutoPlayMenu
     }
 
     // ---------------------------------------------------------------
+    // Phase 13-C 맵 경로 봇 (Docs/44 메시지 2: 13-C 측정 목적에 한정한 예외)
+    // MainRun 맵에서 정해진 경로의 노드를 차례로 고른다. 카드·막기·보상·휴식·강화 판단과 시드는 기존 봇과 같다.
+    // 기존 직선 봇(Auto Play (Bot))은 A76 기준선 재현용으로 그대로 둔다.
+    // ---------------------------------------------------------------
+
+    private const string MapRoutesName = "Auto Play Map Routes (Phase 13-C)";
+    private const string MainRunMapPath = "Assets/_Project/Data/Maps/MainRun_Zone1.asset";
+
+    // 노드 id는 MainRun_Zone1.asset 값: 0 시작 → 1 일반(위쪽) / 2 엘리트(아래쪽) → 3 휴식 → 4 보스
+    private static readonly int[] UpperRoute = { 0, 1, 3, 4 };
+    private static readonly int[] LowerRoute = { 0, 2, 3, 4 };
+
+    // A76 기본 봇(회복만)의 전투 구간별 평균 턴 (Docs/44 메시지 1: 시작 / 일반·엘리트 / 보스)
+    private static readonly float[] DefensiveBaseTurns = { 13.8f, 11.8f, 10.1f };
+    private static readonly float[] AggressiveBaseTurns = { 9.1f, 8.3f, 7.6f };
+
+    /// <summary>경로 하나의 기록</summary>
+    private class RouteResult
+    {
+        public string name;       // 폴더 이름 (Upper / Lower)
+        public string label;      // 로그 이름 (위쪽 / 아래쪽)
+        public int[] route;
+        public List<StyleResult> styles = new List<StyleResult>();
+    }
+
+    [MenuItem("Tools/Math Roguelike/" + MapRoutesName)]
+    public static void AutoPlayMapRoutes()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            EditorUtility.DisplayDialog(MapRoutesName, "Play 모드를 끈 다음 다시 실행해 주세요.", "확인");
+            return;
+        }
+        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) == null)
+        {
+            EditorUtility.DisplayDialog(MapRoutesName, "MainRun 씬이 없습니다.\n" + ScenePath, "확인");
+            return;
+        }
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+        {
+            return;   // 사용자가 취소
+        }
+
+        Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+        RunManager run = FindInScene<RunManager>(scene);
+        RunStatsRecorder recorder = FindInScene<RunStatsRecorder>(scene);
+        if (run == null || run.combat == null || run.combat.player == null || recorder == null)
+        {
+            Debug.LogError("[봇 13-C] MainRun 씬에 RunManager 또는 RunStatsRecorder가 없다. Build MainRun Scene을 먼저 실행하자.");
+            return;
+        }
+
+        // 사전 확인: 씬의 맵이 MainRun_Zone1이고, 경로의 전투 노드에 적 조합이 들어 있는지 (기본 구성으로 잘못 측정하지 않게)
+        MapData map = AssetDatabase.LoadAssetAtPath<MapData>(MainRunMapPath);
+        if (map == null || run.zones == null || run.zones.Count != 1 || run.zones[0] != map)
+        {
+            Debug.LogError("[봇 13-C] MainRun 씬의 맵이 " + MainRunMapPath + " 한 구역이 아니다. 측정하지 않는다.");
+            return;
+        }
+        RouteResult upper = new RouteResult { name = "Upper", label = "위쪽", route = UpperRoute };
+        RouteResult lower = new RouteResult { name = "Lower", label = "아래쪽", route = LowerRoute };
+        List<RouteResult> routes = new List<RouteResult> { upper, lower };
+        StringBuilder routeInfo = new StringBuilder();
+        foreach (RouteResult item in routes)
+        {
+            routeInfo.Append("[봇 13-C] ").Append(item.label).Append(" 경로:");
+            foreach (int id in item.route)
+            {
+                MapNode node = map.GetNode(id);
+                if (node == null)
+                {
+                    Debug.LogError("[봇 13-C] 경로의 노드 " + id + "이(가) 맵에 없다. 측정하지 않는다.");
+                    return;
+                }
+                bool battle = node.type == MapNodeType.Battle || node.type == MapNodeType.Elite || node.type == MapNodeType.Boss;
+                if (battle && (node.enemies == null || node.enemies.Count == 0))
+                {
+                    Debug.LogError("[봇 13-C] 전투 노드 " + id + "에 적 조합이 없다. Apply MainRun Encounters (Phase 13)를 먼저 실행하자.");
+                    return;
+                }
+                routeInfo.Append(' ').Append(id).Append(' ').Append(node.type).Append('[').Append(NodeEnemiesText(node)).Append(']');
+            }
+            routeInfo.Append('\n');
+        }
+
+        string root = Path.Combine(Application.persistentDataPath, "RunStats_Bot",
+                                   System.DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_13C");
+        foreach (RouteResult item in routes)
+        {
+            foreach (BotStyle style in new[] { BotStyle.Defensive, BotStyle.Aggressive })
+            {
+                StyleResult sr = new StyleResult();
+                sr.style = style;
+                sr.healFolder = Path.Combine(root, item.name, style.ToString(), "Heal");
+                sr.upgradeFolder = Path.Combine(root, item.name, style.ToString(), "Upgrade");
+                item.styles.Add(sr);
+            }
+        }
+
+        bool sameTwice = true;
+        bool finished = true;
+        int startMaxHp = run.combat.player.startMaxHp;   // 씬에 있는 원래 값 그대로
+        System.Diagnostics.Stopwatch total = System.Diagnostics.Stopwatch.StartNew();
+
+        Random.State oldRandom = Random.state;
+        LogType oldFilter = Debug.unityLogger.filterLogType;
+        Debug.unityLogger.filterLogType = LogType.Error;   // 실행 중에는 에러만 표시
+        try
+        {
+            // 자동 점검: 경로·성향마다 시드 1을 두 번 플레이해서 똑같은지 (기록하지 않음)
+            recorder.recordEnabled = false;
+            foreach (RouteResult item in routes)
+            {
+                foreach (StyleResult sr in item.styles)
+                {
+                    string first = PlayRun(run, recorder, sr.style, 1, true, startMaxHp, item.route).trace.ToString();
+                    string second = PlayRun(run, recorder, sr.style, 1, true, startMaxHp, item.route).trace.ToString();
+                    sameTwice = sameTwice && first == second;
+                }
+            }
+
+            if (sameTwice)
+            {
+                recorder.recordEnabled = true;
+                foreach (RouteResult item in routes)
+                {
+                    foreach (StyleResult sr in item.styles)
+                    {
+                        finished = finished && PlayCondition(run, recorder, sr.style, false, sr.healFolder, sr.heal, RunsPerCondition, startMaxHp, item.route);
+                        finished = finished && PlayCondition(run, recorder, sr.style, true, sr.upgradeFolder, sr.upgrade, RunsPerCondition, startMaxHp, item.route);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            // 중간에 오류가 나도 항상 원래대로 되돌린다
+            recorder.OnDisable();
+            EditorUtility.ClearProgressBar();
+            Debug.unityLogger.filterLogType = oldFilter;
+            Random.state = oldRandom;
+            run.forceLinearMode = false;   // 런타임 전용 값. 씬을 다시 열면 어차피 사라진다
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);   // 저장하지 않고 다시 연다
+        }
+        total.Stop();
+
+        if (!sameTwice)
+        {
+            Debug.LogError("[봇 13-C] 자동 점검 실패: 같은 시드인데 결과가 다르다. 비교할 수 없어서 시작하지 않았다.");
+            return;
+        }
+
+        Debug.Log(routeInfo.ToString().TrimEnd('\n'));
+        int problems = 0;
+        foreach (RouteResult item in routes)
+        {
+            problems += PrintRouteSummary(item);
+        }
+        PrintCombinedClearRates(routes);
+
+        string ending = "[봇 13-C] " + (finished ? "완료" : "사용자가 취소함 (여기까지의 기록은 저장됨)") + " - 문제 " + problems
+                        + "개, 전체 시간 " + total.Elapsed.TotalSeconds.ToString("0.0") + "초, CSV 위치: " + root;
+        if (problems == 0)
+        {
+            Debug.Log(ending);
+        }
+        else
+        {
+            Debug.LogError(ending);
+        }
+    }
+
+    // 노드의 적 조합 글 (예: "슬라임+분노버섯 0/0")
+    private static string NodeEnemiesText(MapNode node)
+    {
+        if (node.enemies == null || node.enemies.Count == 0)
+        {
+            return "-";
+        }
+        List<string> names = new List<string>();
+        List<string> starts = new List<string>();
+        for (int i = 0; i < node.enemies.Count; i++)
+        {
+            names.Add(node.enemies[i] != null ? node.enemies[i].enemyName : "null");
+            starts.Add(node.enemyStartIndices != null && i < node.enemyStartIndices.Count ? node.enemyStartIndices[i].ToString() : "0");
+        }
+        return string.Join("+", names) + " " + string.Join("/", starts);
+    }
+
+    // 경로 하나의 요약 (경로끼리 합치지 않고 따로 판정). 문제 수를 돌려준다
+    private static int PrintRouteSummary(RouteResult item)
+    {
+        Debug.Log("[봇 13-C] ===== " + item.label + " 경로 (" + item.name + ": " + string.Join(" → ", item.route) + ") =====");
+        int problems = 0;
+        StyleResult defensive = null, aggressive = null;
+        foreach (StyleResult sr in item.styles)
+        {
+            string label = item.label + " " + StyleName(sr.style);
+            problems += PrintCondition(label + " 회복만", sr.heal, sr.healFolder);
+            problems += PrintCondition(label + " 강화만", sr.upgrade, sr.upgradeFolder);
+            problems += PrintPairs(label, sr.heal, sr.upgrade);
+            float[] baseTurns = sr.style == BotStyle.Defensive ? DefensiveBaseTurns : AggressiveBaseTurns;
+            PrintBattleTurns(label + " 회복만", sr.healFolder, baseTurns);
+            PrintBattleTurns(label + " 강화만", sr.upgradeFolder, baseTurns);
+            if (sr.style == BotStyle.Defensive) defensive = sr;
+            else aggressive = sr;
+        }
+
+        // 12-A 기준 (참고용 판정. 해석·조정은 채팅 분석)
+        if (defensive != null && aggressive != null)
+        {
+            float aggHeal = ClearRate(aggressive.heal);
+            float defHeal = ClearRate(defensive.heal);
+            float defUpgrade = ClearRate(defensive.upgrade);
+            Debug.Log("[봇 13-C] " + item.label + " 기준① 공격형 회복만 클리어율 " + aggHeal.ToString("0.0") + "% (≥ 75%) → "
+                      + PassText(aggHeal >= 75f));
+            Debug.Log("[봇 13-C] " + item.label + " 기준② 수비형 회복만 클리어율 " + defHeal.ToString("0.0") + "% (≤ 95%) → "
+                      + PassText(defHeal <= 95f));
+            Debug.Log("[봇 13-C] " + item.label + " 기준③ 수비형 회복만/강화만 차이 " + Mathf.Abs(defHeal - defUpgrade).ToString("0.0")
+                      + "%p (회복 " + defHeal.ToString("0.0") + "% / 강화 " + defUpgrade.ToString("0.0") + "%, ≤ 20%p) → "
+                      + PassText(Mathf.Abs(defHeal - defUpgrade) <= 20f));
+        }
+        return problems;
+    }
+
+    // 전투 구간별(1·2·3) 평균 턴을 CSV의 Battle 줄로 계산해 A76 기준값과 나란히 보여 준다.
+    // 그 전투를 치른 판 전체(패배 포함)의 평균. 기준값은 A76 회복만 봇 기준이다
+    private static void PrintBattleTurns(string label, string folder, float[] baseTurns)
+    {
+        int[] played = new int[3];
+        int[] defeats = new int[3];
+        int[] turns = new int[3];
+        List<SortedSet<string>> enemies = new List<SortedSet<string>> { new SortedSet<string>(), new SortedSet<string>(), new SortedSet<string>() };
+        if (Directory.Exists(folder))
+        {
+            foreach (string path in Directory.GetFiles(folder, "*.csv"))
+            {
+                foreach (string line in File.ReadAllLines(path))
+                {
+                    string[] cells = line.Split(',');
+                    int number, turnCount;
+                    if (cells[0] != "Battle" || cells.Length < 16 || !int.TryParse(cells[2], out number)
+                        || !int.TryParse(cells[5], out turnCount) || number < 1 || number > 3)
+                    {
+                        continue;
+                    }
+                    played[number - 1]++;
+                    turns[number - 1] += turnCount;
+                    enemies[number - 1].Add(cells[3]);
+                    if (cells[cells.Length - 1] == "Defeat")
+                    {
+                        defeats[number - 1]++;
+                    }
+                }
+            }
+        }
+
+        StringBuilder text = new StringBuilder();
+        text.Append("[봇 13-C] ").Append(label).Append(" 전투 구간별 평균 턴 (A76 기준 대비):");
+        for (int i = 0; i < 3; i++)
+        {
+            text.Append("\n  전투 ").Append(i + 1).Append(" [").Append(string.Join(", ", enemies[i])).Append("] 치른 판 ")
+                .Append(played[i]).Append(" / 패배 ").Append(defeats[i]).Append(" / 평균 ").Append(Average(turns[i], played[i]))
+                .Append(" (기준 ").Append(baseTurns[i].ToString("0.0"));
+            if (played[i] > 0)
+            {
+                float diff = (float)turns[i] / played[i] - baseTurns[i];
+                text.Append(", 차이 ").Append(diff >= 0 ? "+" : "").Append(diff.ToString("0.0"));
+            }
+            text.Append(')');
+        }
+        Debug.Log(text.ToString());
+    }
+
+    // 참고용: 두 경로를 합친 조건별 클리어율 (판정에는 쓰지 않는다)
+    private static void PrintCombinedClearRates(List<RouteResult> routes)
+    {
+        StringBuilder text = new StringBuilder("[봇 13-C] 참고용 두 경로 합산 클리어율 (판정에 쓰지 않음):");
+        foreach (BotStyle style in new[] { BotStyle.Defensive, BotStyle.Aggressive })
+        {
+            List<RunResult> heal = new List<RunResult>();
+            List<RunResult> upgrade = new List<RunResult>();
+            foreach (RouteResult item in routes)
+            {
+                foreach (StyleResult sr in item.styles)
+                {
+                    if (sr.style == style)
+                    {
+                        heal.AddRange(sr.heal);
+                        upgrade.AddRange(sr.upgrade);
+                    }
+                }
+            }
+            text.Append(' ').Append(StyleName(style)).Append(" 회복만 ").Append(CountCleared(heal)).Append('/').Append(heal.Count)
+                .Append(" (").Append(ClearRate(heal).ToString("0.0")).Append("%), 강화만 ").Append(CountCleared(upgrade)).Append('/')
+                .Append(upgrade.Count).Append(" (").Append(ClearRate(upgrade).ToString("0.0")).Append("%) /");
+        }
+        Debug.Log(text.ToString().TrimEnd('/', ' '));
+    }
+
+    // ---------------------------------------------------------------
     // 런 1판
     // ---------------------------------------------------------------
 
+    // route: (Phase 13-C) null이면 기존 직선 진행. 있으면 맵 모드로 이 순서대로 노드를 고른다 (13-C 측정 한정 예외, Docs/44)
     private static RunResult PlayRun(RunManager run, RunStatsRecorder recorder, BotStyle style, int seed, bool chooseUpgrade,
-                                     int startMaxHp)
+                                     int startMaxHp, int[] route = null)
     {
         RunResult result = new RunResult();
         result.seed = seed;
@@ -667,7 +970,8 @@ public static class AutoPlayMenu
 
         Random.InitState(seed);   // 카드 섞기 난수
         run.rewardSeed = seed;    // 보상 난수
-        run.forceLinearMode = true;   // (Phase 11) 봇은 기존 직선 진행으로 플레이한다. 런타임 전용이라 씬에 저장되지 않는다
+        run.forceLinearMode = route == null;   // (Phase 11) 기본은 직선 진행. (Phase 13-C) 경로가 있으면 맵 모드. 런타임 전용이라 씬에 저장되지 않는다
+        int routeStep = 0;                      // (Phase 13-C) 경로에서 다음에 고를 칸 번호
         combat.player.startMaxHp = startMaxHp;   // (Phase 12-A) 런 시작 전에 최대 HP 지정. 씬은 저장하지 않으므로 파일은 바뀌지 않는다
         run.StartNewRun();
         recorder.ObserveRunState();
@@ -697,6 +1001,22 @@ public static class AutoPlayMenu
                     result.restHp = combat.player.combatant.currentHp;
                     result.traceUntilRest = result.trace.ToString();
                     ChooseRest(run, result, chooseUpgrade);
+                    break;
+                case RunState.OnMap:
+                    // (Phase 13-C) 맵 경로 봇만 여기로 온다. 직선 진행은 OnMap이 되지 않는다
+                    if (route == null || routeStep >= route.Length)
+                    {
+                        result.stuckReason = "맵에서 고를 경로 노드가 없음 (경로 " + routeStep + "칸 진행)";
+                    }
+                    else if (!run.SelectNode(route[routeStep]))
+                    {
+                        result.stuckReason = "경로와 맵이 맞지 않음: 노드 " + route[routeStep] + "을(를) 고를 수 없음";
+                    }
+                    else
+                    {
+                        result.trace.Append("노드 ").Append(route[routeStep]).Append(' ');
+                        routeStep++;
+                    }
                     break;
                 default:
                     result.stuckReason = "예상하지 못한 런 상태 " + run.runState;

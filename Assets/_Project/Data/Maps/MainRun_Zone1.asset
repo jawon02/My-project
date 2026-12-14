@@ -19,28 +19,41 @@ MonoBehaviour:
     layer: 0
     lane: 0
     nextIds: 0100000002000000i
-    enemies: []
+    enemies:
+    - {fileID: 11400000, guid: 93cf3f7e531234645ad396a68aafa736, type: 2}
+    - {fileID: 11400000, guid: 93cf3f7e531234645ad396a68aafa736, type: 2}
+    enemyStartIndices: 0000000001000000i
   - id: 1
     type: 0
     layer: 1
     lane: 0
     nextIds: 03000000i
-    enemies: []
+    enemies:
+    - {fileID: 11400000, guid: 93cf3f7e531234645ad396a68aafa736, type: 2}
+    - {fileID: 11400000, guid: 6677632e5314cbe4a805ea8086df5ade, type: 2}
+    enemyStartIndices: 0000000000000000i
   - id: 2
     type: 1
     layer: 1
     lane: 1
     nextIds: 03000000i
-    enemies: []
+    enemies:
+    - {fileID: 11400000, guid: 27d9d834888efd54ea7729307dfbd927, type: 2}
+    - {fileID: 11400000, guid: d0c0ee1767d786f4c966223601f7ac1f, type: 2}
+    enemyStartIndices: 0000000000000000i
   - id: 3
     type: 3
     layer: 2
     lane: 0
     nextIds: 04000000i
     enemies: []
+    enemyStartIndices: 
   - id: 4
     type: 2
     layer: 3
     lane: 0
     nextIds: 
-    enemies: []
+    enemies:
+    - {fileID: 11400000, guid: 27d9d834888efd54ea7729307dfbd927, type: 2}
+    - {fileID: 11400000, guid: 6677632e5314cbe4a805ea8086df5ade, type: 2}
+    enemyStartIndices: 0000000000000000i
