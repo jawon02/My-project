@@ -1026,6 +1026,21 @@ public static class AutoPlayMenu
         new EnemyStatSet(RageMushroomPath, "분노버섯", 38, 8, 4, 8, 8),
         new EnemyStatSet(ShamanPath, "주술사", 32, 4, 9, 8));
 
+    // Phase 13-C 3차 (Docs/48): T1a·T1b 측정 메뉴 (흐름은 2차와 같고 판정만 Docs/48 방식)
+    private const string CandidatesName3 = "Auto Play Map Routes 13-C Candidates (T1a, T1b)";
+
+    // T1a = T1 + 분노버섯 공격 7 → 8 (Docs/48)
+    private static readonly EnemyVersion EnemyVersionT1a = new EnemyVersion("T1a",
+        new EnemyStatSet(ShellBeetlePath, "갑각벌레", 40, 14, 9, 14, 16),
+        new EnemyStatSet(RageMushroomPath, "분노버섯", 34, 8, 3, 8, 8),
+        new EnemyStatSet(ShamanPath, "주술사", 30, 3, 7, 6));
+
+    // T1b = T1a + 갑각벌레 HP 40 → 37 (Docs/48)
+    private static readonly EnemyVersion EnemyVersionT1b = new EnemyVersion("T1b",
+        new EnemyStatSet(ShellBeetlePath, "갑각벌레", 37, 14, 9, 14, 16),
+        new EnemyStatSet(RageMushroomPath, "분노버섯", 34, 8, 3, 8, 8),
+        new EnemyStatSet(ShamanPath, "주술사", 30, 3, 7, 6));
+
     /// <summary>버전 하나를 실행한 결과 (위쪽·아래쪽 경로)</summary>
     private class CandidateRun
     {
@@ -1052,14 +1067,40 @@ public static class AutoPlayMenu
     [MenuItem("Tools/Math Roguelike/" + CandidatesName)]
     public static void AutoPlayMapRouteCandidates()
     {
+        // 2차 (Docs/46): T1·T2, 폴더 _13C2, 로그 [13-C2], 2차 판정, 바탕화면 복사 없음
+        RunCandidateMeasure(CandidatesName, new[] { EnemyVersionT1, EnemyVersionT2 }, "_13C2", "13-C2", false, null);
+    }
+
+    [MenuItem("Tools/Math Roguelike/" + CandidatesName3)]
+    public static void AutoPlayMapRouteCandidates3()
+    {
+        // 3차 (Docs/48): T1a·T1b, 폴더 _13C3, 로그 [13-C3], Docs/48 판정, 바탕화면에 요약 복사
+        RunCandidateMeasure(CandidatesName3, new[] { EnemyVersionT1a, EnemyVersionT1b }, "_13C3", "13-C3", true, "13C3_summary.txt");
+    }
+
+    // 후보 측정 공용 흐름 (2차·3차 메뉴가 같이 쓴다).
+    // menuName = 대화상자 제목 / candidates = B0 뒤에 측정할 후보들 / rootSuffix = 결과 폴더 이름 끝
+    // tag = 로그 머리말 ("13-C2" → [실험 13-C2]·[봇 13-C2]) / docs48Criteria = true면 Docs/48 판정 / desktopCopyName = 바탕화면 복사 파일 이름 (null이면 복사 안 함)
+    private static void RunCandidateMeasure(string menuName, EnemyVersion[] candidates, string rootSuffix, string tag,
+                                            bool docs48Criteria, string desktopCopyName)
+    {
+        string exp = "[실험 " + tag + "] ";
+        string bot = "[봇 " + tag + "] ";
+        List<string> candidateNames = new List<string>();
+        foreach (EnemyVersion v in candidates)
+        {
+            candidateNames.Add(v.name);
+        }
+        string namesText = string.Join("·", candidateNames);   // 2차는 "T1·T2"
+
         if (EditorApplication.isPlayingOrWillChangePlaymode)
         {
-            EditorUtility.DisplayDialog(CandidatesName, "Play 모드를 끈 다음 다시 실행해 주세요.", "확인");
+            EditorUtility.DisplayDialog(menuName, "Play 모드를 끈 다음 다시 실행해 주세요.", "확인");
             return;
         }
         if (AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) == null)
         {
-            EditorUtility.DisplayDialog(CandidatesName, "MainRun 씬이 없습니다.\n" + ScenePath, "확인");
+            EditorUtility.DisplayDialog(menuName, "MainRun 씬이 없습니다.\n" + ScenePath, "확인");
             return;
         }
 
@@ -1073,13 +1114,13 @@ public static class AutoPlayMenu
             EnemyData data = AssetDatabase.LoadAssetAtPath<EnemyData>(original.assetPath);
             if (data == null)
             {
-                Debug.LogError("[실험 13-C2] 적 에셋이 없다: " + original.assetPath);
+                Debug.LogError(exp + "적 에셋이 없다: " + original.assetPath);
                 return;
             }
-            Debug.Log("[실험 13-C2] 실험 전 " + original.label + ": HP " + data.maxHp + ", 수치 " + PatternText(data));
+            Debug.Log(exp + "실험 전 " + original.label + ": HP " + data.maxHp + ", 수치 " + PatternText(data));
             if (!StatsEqual(data, original))
             {
-                Debug.LogError("[실험 13-C2] " + original.label + " 값이 원래 값(HP " + original.hp + ", 수치 " + ValuesText(original.values)
+                Debug.LogError(exp + "" + original.label + " 값이 원래 값(HP " + original.hp + ", 수치 " + ValuesText(original.values)
                                + ")과 다르다. 이전 실험 값이 남아 있을 수 있음. 실험을 중단한다.");
                 return;
             }
@@ -1090,7 +1131,7 @@ public static class AutoPlayMenu
         string firstRoot = Path.Combine(Application.persistentDataPath, "RunStats_Bot", FirstMeasureFolder);
         if (!Directory.Exists(firstRoot))
         {
-            Debug.LogError("[실험 13-C2] 1차 측정 기록 폴더가 없다: " + firstRoot + " (20시드 비교를 할 수 없어서 시작하지 않는다)");
+            Debug.LogError(exp + "1차 측정 기록 폴더가 없다: " + firstRoot + " (20시드 비교를 할 수 없어서 시작하지 않는다)");
             return;
         }
 
@@ -1103,19 +1144,19 @@ public static class AutoPlayMenu
         RunStatsRecorder recorder = FindInScene<RunStatsRecorder>(scene);
         if (run == null || run.combat == null || run.combat.player == null || recorder == null)
         {
-            Debug.LogError("[실험 13-C2] MainRun 씬에 RunManager 또는 RunStatsRecorder가 없다. Build MainRun Scene을 먼저 실행하자.");
+            Debug.LogError(exp + "MainRun 씬에 RunManager 또는 RunStatsRecorder가 없다. Build MainRun Scene을 먼저 실행하자.");
             return;
         }
 
         // 2) 사전 확인: 1차와 같은 맵·경로·적 조합인지, 맵 노드의 적이 방금 읽은 에셋과 같은 객체인지
         MapData map = AssetDatabase.LoadAssetAtPath<MapData>(MainRunMapPath);
-        if (!CheckCandidateMap(map, run, enemies))
+        if (!CheckCandidateMap(map, run, enemies, tag))
         {
             return;
         }
 
         string root = Path.Combine(Application.persistentDataPath, "RunStats_Bot",
-                                   System.DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_13C2");
+                                   System.DateTime.Now.ToString("yyyyMMdd_HHmmss") + rootSuffix);
         List<CandidateRun> candidateRuns = new List<CandidateRun>();
         StringBuilder info = new StringBuilder();   // 실행 중에는 일반 로그가 꺼지므로 모아 두었다가 나중에 출력
         int problems = 0;
@@ -1129,7 +1170,7 @@ public static class AutoPlayMenu
         Debug.unityLogger.filterLogType = LogType.Error;   // 실행 중에는 에러만 표시
         try
         {
-            foreach (EnemyVersion version in new[] { EnemyVersionB0, EnemyVersionT1, EnemyVersionT2 })
+            foreach (EnemyVersion version in AllVersions(candidates))
             {
                 if (!finished)
                 {
@@ -1139,7 +1180,7 @@ public static class AutoPlayMenu
                 // 3) 먼저 원래 값으로 되돌린 뒤 이 버전 값만 적용한다 (이전 버전 값이 누적되지 않게. 메모리 값만, 저장하지 않는다)
                 ApplyEnemyStats(enemies, OriginalEnemyStats);
                 ApplyEnemyStats(enemies, version.sets);
-                info.Append("[실험 13-C2] ").Append(version.name).Append(" 적용:");
+                info.Append(exp).Append(version.name).Append(" 적용:");
                 for (int i = 0; i < OriginalEnemyStats.Length; i++)
                 {
                     EnemyData check = AssetDatabase.LoadAssetAtPath<EnemyData>(OriginalEnemyStats[i].assetPath);   // 다시 읽어 확인
@@ -1150,7 +1191,7 @@ public static class AutoPlayMenu
                     {
                         problems++;
                         finished = false;
-                        Debug.LogError("[실험 13-C2] " + version.name + " 적용 실패: " + OriginalEnemyStats[i].label + " 다시 읽은 값이 다르다. 실험을 멈춘다.");
+                        Debug.LogError(exp + "" + version.name + " 적용 실패: " + OriginalEnemyStats[i].label + " 다시 읽은 값이 다르다. 실험을 멈춘다.");
                     }
                 }
                 info.Append('\n');
@@ -1179,7 +1220,7 @@ public static class AutoPlayMenu
                         {
                             problems++;
                             finished = false;
-                            Debug.LogError("[실험 13-C2] " + version.name + " " + item.label + " " + StyleName(sr.style)
+                            Debug.LogError(exp + "" + version.name + " " + item.label + " " + StyleName(sr.style)
                                            + " 자동 점검 실패: 같은 시드인데 결과가 다르다. 실험을 멈춘다.");
                         }
                     }
@@ -1200,12 +1241,12 @@ public static class AutoPlayMenu
                 }
                 cr.seconds = watch.Elapsed.TotalSeconds;
 
-                // B0: 1차 측정의 시드 1~20과 판별 결과·최종 HP 비교. 다르면 T1·T2를 실행하지 않는다
+                // B0: 1차 측정의 시드 1~20과 판별 결과·최종 HP 비교. 다르면 후보들을 실행하지 않는다
                 if (isCheck && finished)
                 {
                     int compared, different;
-                    CompareWithFirstMeasure(cr, firstRoot, out compared, out different);
-                    string text = "[실험 13-C2] B0 20시드 1차 측정 비교 (" + FirstMeasureFolder + ", 판별 결과·최종 HP): "
+                    CompareWithFirstMeasure(cr, firstRoot, out compared, out different, tag);
+                    string text = exp + "B0 20시드 1차 측정 비교 (" + FirstMeasureFolder + ", 판별 결과·최종 HP): "
                                   + compared + "판 중 불일치 " + different;
                     if (different == 0 && compared == 2 * 4 * CheckSeeds)
                     {
@@ -1216,7 +1257,7 @@ public static class AutoPlayMenu
                     {
                         problems += Mathf.Max(1, different);
                         finished = false;
-                        Debug.LogError(text + " → 1차와 다르다. T1·T2를 실행하지 않고 멈춘다.");
+                        Debug.LogError(text + " → 1차와 다르다. " + namesText + "를 실행하지 않고 멈춘다.");
                     }
                 }
             }
@@ -1271,27 +1312,27 @@ public static class AutoPlayMenu
             Debug.Log(info.ToString().TrimEnd('\n'));
             if (!firstMatched)
             {
-                Debug.LogError("[실험 13-C2] B0 20시드가 1차 측정과 일치하지 않았거나 확인 전에 멈췄다. T1·T2 결과는 없다.");
+                Debug.LogError(exp + "B0 20시드가 1차 측정과 일치하지 않았거나 확인 전에 멈췄다. " + namesText + " 결과는 없다.");
             }
 
             // 5) 버전별·경로별 요약 (해석·추천은 쓰지 않는다)
             foreach (CandidateRun cr in candidateRuns)
             {
-                Debug.Log("[봇 13-C2] ===== " + cr.version.name + " (시드 1~" + cr.seeds + ", 경로당 " + (4 * cr.seeds) + "판) - "
+                Debug.Log(bot + "===== " + cr.version.name + " (시드 1~" + cr.seeds + ", 경로당 " + (4 * cr.seeds) + "판) - "
                           + cr.seconds.ToString("0.0") + "초 =====");
-                PrintCandidateApplied(cr, map, enemies);
+                PrintCandidateApplied(cr, map, enemies, tag);
                 if (cr.version == EnemyVersionB0)
                 {
                     continue;   // B0는 1차와 같은지 확인용 (위 비교 결과로 충분)
                 }
                 foreach (RouteResult item in cr.routes)
                 {
-                    problems += PrintCandidateRoute(cr.version.name, item);
+                    problems += docs48Criteria ? PrintCandidateRoute48(cr.version.name, item, tag) : PrintCandidateRoute(cr.version.name, item);
                 }
-                PrintEliteCriterion(cr);
+                PrintEliteCriterion(cr, tag);
             }
 
-            string ending = "[봇 13-C2] " + (finished ? "완료" : "중단됨 (여기까지의 기록은 저장됨)") + " - 문제 " + problems
+            string ending = bot + (finished ? "완료" : "중단됨 (여기까지의 기록은 저장됨)") + " - 문제 " + problems
                             + "개, 전체 시간 " + total.Elapsed.TotalSeconds.ToString("0.0") + "초, CSV 위치: " + root;
             if (problems == 0)
             {
@@ -1309,16 +1350,33 @@ public static class AutoPlayMenu
 
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, "summary.txt"), summary.ToString(), new UTF8Encoding(false));
-        Debug.Log("[봇 13-C2] 요약 저장: " + Path.Combine(root, "summary.txt"));
+        Debug.Log(bot + "요약 저장: " + Path.Combine(root, "summary.txt"));
+
+        // 3차부터: 같은 요약을 바탕화면에도 복사한다 (같은 이름이 있으면 덮어쓴다)
+        if (!string.IsNullOrEmpty(desktopCopyName))
+        {
+            string desktop = System.Environment.GetFolderPath(System.Environment.SpecialFolder.DesktopDirectory);
+            string copyPath = Path.Combine(desktop, desktopCopyName);
+            File.Copy(Path.Combine(root, "summary.txt"), copyPath, true);
+            Debug.Log(bot + "요약 바탕화면 복사: " + copyPath);
+        }
+    }
+
+    // 측정 순서: 항상 B0(덮어쓰기 없음, 1차와 비교용) 먼저, 그 뒤에 후보들
+    private static EnemyVersion[] AllVersions(EnemyVersion[] candidates)
+    {
+        List<EnemyVersion> list = new List<EnemyVersion> { EnemyVersionB0 };
+        list.AddRange(candidates);
+        return list.ToArray();
     }
 
     // 사전 확인. 1차와 같은 맵(MainRun_Zone1 한 구역), 경로 노드가 있고 전투 노드에 적 조합이 있는지,
     // 맵에 들어 있는 갑각벌레·분노버섯·주술사가 덮어쓸 에셋과 같은 객체인지 (다르면 덮어쓰기가 전투에 반영되지 않는다)
-    private static bool CheckCandidateMap(MapData map, RunManager run, EnemyData[] enemies)
+    private static bool CheckCandidateMap(MapData map, RunManager run, EnemyData[] enemies, string tag = "13-C2")
     {
         if (map == null || run.zones == null || run.zones.Count != 1 || run.zones[0] != map)
         {
-            Debug.LogError("[실험 13-C2] MainRun 씬의 맵이 " + MainRunMapPath + " 한 구역이 아니다. 측정하지 않는다.");
+            Debug.LogError("[실험 " + tag + "] MainRun 씬의 맵이 " + MainRunMapPath + " 한 구역이 아니다. 측정하지 않는다.");
             return false;
         }
         foreach (int[] route in new[] { UpperRoute, LowerRoute })
@@ -1328,12 +1386,12 @@ public static class AutoPlayMenu
                 MapNode node = map.GetNode(id);
                 if (node == null)
                 {
-                    Debug.LogError("[실험 13-C2] 경로의 노드 " + id + "이(가) 맵에 없다. 측정하지 않는다.");
+                    Debug.LogError("[실험 " + tag + "] 경로의 노드 " + id + "이(가) 맵에 없다. 측정하지 않는다.");
                     return false;
                 }
                 if (IsBattleNode(node) && (node.enemies == null || node.enemies.Count == 0))
                 {
-                    Debug.LogError("[실험 13-C2] 전투 노드 " + id + "에 적 조합이 없다. Apply MainRun Encounters (Phase 13)를 먼저 실행하자.");
+                    Debug.LogError("[실험 " + tag + "] 전투 노드 " + id + "에 적 조합이 없다. Apply MainRun Encounters (Phase 13)를 먼저 실행하자.");
                     return false;
                 }
             }
@@ -1350,7 +1408,7 @@ public static class AutoPlayMenu
                 {
                     if (e != null && e.enemyName == enemies[i].enemyName && e != enemies[i])
                     {
-                        Debug.LogError("[실험 13-C2] 노드 " + node.id + "의 " + e.enemyName + "이(가) " + OriginalEnemyStats[i].assetPath
+                        Debug.LogError("[실험 " + tag + "] 노드 " + node.id + "의 " + e.enemyName + "이(가) " + OriginalEnemyStats[i].assetPath
                                        + "와 다른 에셋이다. 덮어쓰기가 반영되지 않으므로 측정하지 않는다.");
                         return false;
                     }
@@ -1441,7 +1499,7 @@ public static class AutoPlayMenu
     }
 
     // B0 결과를 1차 측정의 같은 조건 첫 cr.seeds개 CSV와 시드별로 비교 (RunSummary의 Result·FinalHp)
-    private static void CompareWithFirstMeasure(CandidateRun cr, string firstRoot, out int compared, out int different)
+    private static void CompareWithFirstMeasure(CandidateRun cr, string firstRoot, out int compared, out int different, string tag = "13-C2")
     {
         compared = 0;
         different = 0;
@@ -1464,7 +1522,7 @@ public static class AutoPlayMenu
                         if (a != b)
                         {
                             different++;
-                            Debug.LogError("[실험 13-C2] B0 " + item.label + " " + StyleName(sr.style) + " " + conditions[c] + " 시드 " + (s + 1)
+                            Debug.LogError("[실험 " + tag + "] B0 " + item.label + " " + StyleName(sr.style) + " " + conditions[c] + " 시드 " + (s + 1)
                                            + ": 이번 " + a + " / 1차 " + b);
                         }
                     }
@@ -1587,7 +1645,7 @@ public static class AutoPlayMenu
     }
 
     // 적용 확인: 경로별·전투별 CSV의 적 이름과 이긴 전투 DealtHp 범위, 그 버전 값으로 계산한 적 최대 HP 합
-    private static void PrintCandidateApplied(CandidateRun cr, MapData map, EnemyData[] enemies)
+    private static void PrintCandidateApplied(CandidateRun cr, MapData map, EnemyData[] enemies, string tag = "13-C2")
     {
         foreach (RouteResult item in cr.routes)
         {
@@ -1619,7 +1677,7 @@ public static class AutoPlayMenu
             }
 
             StringBuilder text = new StringBuilder();
-            text.Append("[실험 13-C2] ").Append(cr.version.name).Append(' ').Append(item.label).Append(" 적용 확인 (CSV):");
+            text.Append("[실험 " + tag + "] ").Append(cr.version.name).Append(' ').Append(item.label).Append(" 적용 확인 (CSV):");
             for (int i = 0; i < 3; i++)
             {
                 int hpSum = -1;
@@ -1733,13 +1791,116 @@ public static class AutoPlayMenu
         return problems;
     }
 
+    // ---------------------------------------------------------------
+    // Phase 13-C 3차 (Docs/48) 판정. 2차 PrintCandidateRoute와 같은 요약에 판정 방식만 다르다
+    //  ④ 평균 턴은 소수 첫째 자리로 반올림해 표시·판정 (반올림 전 원본도 같은 줄에 표시)
+    //  ④ 전투 1은 수비형·공격형 모두 "13-D 확인 예정 미해결" (통과로 세지 않음)
+    //  ③ 20%p 이하 통과 / 20%p 초과 ~ 21%p 이하 근접 미달 / 21%p 초과 미달
+    // ---------------------------------------------------------------
+
+    // 소수 첫째 자리 반올림 (0.05는 위로. 예: 8.25 → 8.3)
+    private static double Round1(double value)
+    {
+        return System.Math.Round(value, 1, System.MidpointRounding.AwayFromZero);
+    }
+
+    // 버전 하나의 경로 하나 요약 (Docs/48 판정). 문제 수를 돌려준다
+    private static int PrintCandidateRoute48(string versionName, RouteResult item, string logTag)
+    {
+        string bot = "[봇 " + logTag + "] ";
+        string tag = bot + versionName + " " + item.label;
+        Debug.Log(bot + "===== " + versionName + " " + item.label + " 경로 (" + item.name + ": " + string.Join(" → ", item.route) + ") =====");
+        int problems = 0;
+        StyleResult defensive = null, aggressive = null;
+        List<string> turnLines = new List<string>();
+        bool turnFail = false;
+        foreach (StyleResult sr in item.styles)
+        {
+            string label = versionName + " " + item.label + " " + StyleName(sr.style);
+            float[] baseTurns = sr.style == BotStyle.Defensive ? DefensiveBaseTurns : AggressiveBaseTurns;
+            string[] names = { "회복만", "강화만" };
+            List<RunResult>[] lists = { sr.heal, sr.upgrade };
+            string[] folders = { sr.healFolder, sr.upgradeFolder };
+            for (int c = 0; c < 2; c++)
+            {
+                problems += PrintCondition(label + " " + names[c], lists[c], folders[c]);
+                Debug.Log(bot + label + " " + names[c] + " " + FinalHpMedianText(folders[c]));
+
+                BattleStats[] stats = ReadBattleStats(folders[c]);
+                StringBuilder text = new StringBuilder();
+                text.Append(bot).Append(label).Append(' ').Append(names[c]).Append(" 전투별:");
+                StringBuilder turnLine = new StringBuilder();
+                turnLine.Append(StyleName(sr.style)).Append(' ').Append(names[c]).Append(':');
+                for (int i = 0; i < 3; i++)
+                {
+                    BattleStats b = stats[i];
+                    double baseRounded = Round1(baseTurns[i]);
+                    string avgText = "N/A";
+                    string verdict = "N/A";
+                    if (b.played > 0)
+                    {
+                        double raw = (double)b.turns / b.played;   // 반올림 전 원본
+                        double rounded = Round1(raw);              // 표시·판정에 쓰는 값
+                        avgText = rounded.ToString("0.0") + " (원본 " + raw.ToString("0.000") + ")";
+                        if (i == 0)
+                        {
+                            verdict = "13-D 확인 예정 미해결";   // Docs/48 5장: 전투 1은 결과와 상관없이 통과로 세지 않는다
+                        }
+                        else if (rounded <= baseRounded)
+                        {
+                            verdict = "통과";
+                        }
+                        else
+                        {
+                            verdict = "미통과";
+                            turnFail = true;
+                        }
+                    }
+                    text.Append("\n  전투 ").Append(i + 1).Append(" [").Append(string.Join(", ", b.enemies)).Append("] 치른 판 ").Append(b.played)
+                        .Append(" / 패배 ").Append(b.defeats).Append(" / 평균 턴 ").Append(avgText)
+                        .Append(" (A76 기준 ").Append(baseRounded.ToString("0.0"));
+                    if (b.played > 0)
+                    {
+                        double diff = Round1((double)b.turns / b.played) - baseRounded;
+                        text.Append(", 차이 ").Append(diff >= 0 ? "+" : "").Append(diff.ToString("0.0"));
+                    }
+                    text.Append(") / 평균 HP 손실 이긴 전투 ").Append(Average(b.lossWins, b.wins)).Append(" / 전체 ").Append(Average(b.lossAll, b.played));
+                    turnLine.Append("\n    전투").Append(i + 1).Append(' ').Append(avgText).Append(" / 기준 ")
+                        .Append(baseRounded.ToString("0.0")).Append(" → ").Append(verdict);
+                }
+                Debug.Log(text.ToString());
+                turnLines.Add(turnLine.ToString());
+            }
+            problems += PrintPairs(label, sr.heal, sr.upgrade);
+            if (sr.style == BotStyle.Defensive) defensive = sr;
+            else aggressive = sr;
+        }
+
+        // Docs/48 5·6장 기준 ①~④ (참고용 판정. 해석·조정은 채팅 분석)
+        if (defensive != null && aggressive != null)
+        {
+            float aggHeal = ClearRate(aggressive.heal);
+            float defHeal = ClearRate(defensive.heal);
+            float defUpgrade = ClearRate(defensive.upgrade);
+            float gap = Mathf.Abs(defHeal - defUpgrade);
+            string gapVerdict = gap <= 20f ? "통과 (참고용)" : (gap <= 21f ? "근접 미달 (원인 분석) (참고용)" : "미달 (참고용)");
+            Debug.Log(tag + " 기준① 공격형 회복만 클리어율 " + aggHeal.ToString("0.0") + "% (≥ 75%) → " + PassText(aggHeal >= 75f));
+            Debug.Log(tag + " 기준② 수비형 회복만 클리어율 " + defHeal.ToString("0.0") + "% (≤ 95%) → " + PassText(defHeal <= 95f));
+            Debug.Log(tag + " 기준③ 수비형 회복만/강화만 차이 " + gap.ToString("0.0") + "%p (회복 " + defHeal.ToString("0.0") + "% / 강화 "
+                      + defUpgrade.ToString("0.0") + "%, ≤ 20%p 통과 / 20 초과 ~ 21 이하 근접 미달 / 21 초과 미달) → " + gapVerdict);
+            string overall = turnFail ? "미통과 (참고용)" : "미해결 항목 있음 (전투 1 13-D 확인 예정, 통과로 처리하지 않음, 참고용)";
+            Debug.Log(tag + " 기준④ 전투 구간별 평균 턴 ≤ A76 기준 (소수 첫째 자리 반올림 판정) → " + overall + "\n  " + string.Join("\n  ", turnLines));
+        }
+        return problems;
+    }
+
     // 기준 ⑤: 같은 성향·휴식 조건마다 "아래쪽 전투 2(엘리트) 평균 손실 > 위쪽 전투 2(일반) 평균 손실" (판정은 전체 전투 평균)
-    private static void PrintEliteCriterion(CandidateRun cr)
+    private static void PrintEliteCriterion(CandidateRun cr, string tag = "13-C2")
     {
         RouteResult upper = cr.routes[0];
         RouteResult lower = cr.routes[1];
         StringBuilder text = new StringBuilder();
-        text.Append("[봇 13-C2] ").Append(cr.version.name).Append(" 기준⑤ 아래쪽 전투 2(엘리트) 평균 손실 > 위쪽 전투 2(일반) 평균 손실 (조건별, 판정은 전체 전투 평균):");
+        text.Append("[봇 " + tag + "] ").Append(cr.version.name).Append(" 기준⑤ 아래쪽 전투 2(엘리트) 평균 손실 > 위쪽 전투 2(일반) 평균 손실 (조건별, 판정은 전체 전투 평균):");
         for (int s = 0; s < Mathf.Min(upper.styles.Count, lower.styles.Count); s++)
         {
             string[] names = { "회복", "강화" };
