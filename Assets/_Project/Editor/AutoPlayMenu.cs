@@ -973,7 +973,7 @@ public static class AutoPlayMenu
     private const string ShamanPath = "Assets/_Project/Data/Enemies/Shaman.asset";
 
     /// <summary>적 한 종류의 덮어쓸 값: 최대 HP + 패턴 수치 (패턴 순서대로)</summary>
-    private class EnemyStatSet
+    internal class EnemyStatSet
     {
         public string assetPath;
         public string label;
@@ -990,7 +990,7 @@ public static class AutoPlayMenu
     }
 
     /// <summary>적 수치 버전 하나 (적 3종의 값 묶음). 3종 순서는 OriginalEnemyStats와 같다</summary>
-    private class EnemyVersion
+    internal class EnemyVersion
     {
         public string name;
         public EnemyStatSet[] sets;
@@ -1004,7 +1004,7 @@ public static class AutoPlayMenu
 
     // 원래 값 (Docs/43). 실험 전 에셋 값이 이것과 다르면 이전 실험 값이 남은 것으로 보고 멈춘다
     // 갑각벌레 [방어, 공격, 방어, 공격] / 분노버섯 [공격, 자기 강화, 공격, 공격] / 주술사 [아군 강화, 공격, 아군 회복]
-    private static readonly EnemyStatSet[] OriginalEnemyStats =
+    internal static readonly EnemyStatSet[] OriginalEnemyStats =
     {
         new EnemyStatSet(ShellBeetlePath, "갑각벌레", 34, 14, 6, 14, 12),
         new EnemyStatSet(RageMushroomPath, "분노버섯", 28, 5, 3, 5, 5),
@@ -1036,7 +1036,7 @@ public static class AutoPlayMenu
         new EnemyStatSet(ShamanPath, "주술사", 30, 3, 7, 6));
 
     // T1b = T1a + 갑각벌레 HP 40 → 37 (Docs/48)
-    private static readonly EnemyVersion EnemyVersionT1b = new EnemyVersion("T1b",
+    internal static readonly EnemyVersion EnemyVersionT1b = new EnemyVersion("T1b",
         new EnemyStatSet(ShellBeetlePath, "갑각벌레", 37, 14, 9, 14, 16),
         new EnemyStatSet(RageMushroomPath, "분노버섯", 34, 8, 3, 8, 8),
         new EnemyStatSet(ShamanPath, "주술사", 30, 3, 7, 6));
@@ -1447,7 +1447,7 @@ public static class AutoPlayMenu
 
     // 적 3종에 값 묶음을 넣는다 (메모리 값만. SetDirty·SaveAssets를 부르지 않으므로 파일은 바뀌지 않는다)
     // 패턴의 행동 종류·효과·지속시간은 그대로 두고 value만 바꾼다
-    private static void ApplyEnemyStats(EnemyData[] enemies, EnemyStatSet[] sets)
+    internal static void ApplyEnemyStats(EnemyData[] enemies, EnemyStatSet[] sets)
     {
         for (int i = 0; i < enemies.Length; i++)
         {
@@ -1459,7 +1459,7 @@ public static class AutoPlayMenu
         }
     }
 
-    private static bool StatsEqual(EnemyData data, EnemyStatSet set)
+    internal static bool StatsEqual(EnemyData data, EnemyStatSet set)
     {
         if (data.maxHp != set.hp || data.actionPattern == null || data.actionPattern.Count != set.values.Length)
         {
@@ -1475,7 +1475,7 @@ public static class AutoPlayMenu
         return true;
     }
 
-    private static string PatternText(EnemyData data)
+    internal static string PatternText(EnemyData data)
     {
         List<string> values = new List<string>();
         if (data.actionPattern != null)
@@ -1488,7 +1488,7 @@ public static class AutoPlayMenu
         return "[" + string.Join(",", values) + "]";
     }
 
-    private static string ValuesText(int[] values)
+    internal static string ValuesText(int[] values)
     {
         List<string> texts = new List<string>();
         foreach (int v in values)
