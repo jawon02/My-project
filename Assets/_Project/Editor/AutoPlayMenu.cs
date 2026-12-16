@@ -58,6 +58,13 @@ public static class AutoPlayMenu
         public int totalTurns;
         public int firstBattleTurns;    // 전투 1의 턴 수 (사람 기록과 비교용)
         public StringBuilder trace = new StringBuilder();   // 사용한 카드·HP를 순서대로 적은 글 (같은 플레이인지 비교용)
+
+        // (Phase 13-D, Docs/51) 휴식 강화 기록. 기존 메뉴는 읽지 않는다
+        public string upgradeTarget;    // 지정 강화 대상 (null = 기존 봇 규칙)
+        public bool targetOwned;        // 지정 카드가 강화 후보에 있었나
+        public bool fallback;           // 지정 카드가 없어서 기존 규칙으로 대체했나
+        public string upgradedCard;     // 실제로 강화한 카드 이름 (강화하지 않았으면 null)
+        public bool upgradeSuccess;     // RestUpgrade 성공 여부
     }
 
     // ---------------------------------------------------------------
@@ -153,7 +160,8 @@ public static class AutoPlayMenu
     // startMaxHp: 매 판 시작 전에 플레이어 최대 HP로 넣을 값 (기존 메뉴는 씬의 원래 값, 실험은 덮어쓰기 값)
     // route: (Phase 13-C) 맵 경로 봇이 고를 노드 id 순서. null이면 기존 직선 진행 (기존 메뉴는 넘기지 않는다)
     private static bool PlayCondition(RunManager run, RunStatsRecorder recorder, BotStyle style, bool chooseUpgrade,
-                                      string folder, List<RunResult> results, int runs, int startMaxHp, int[] route = null)
+                                      string folder, List<RunResult> results, int runs, int startMaxHp, int[] route = null,
+                                      string upgradeTarget = null)
     {
         recorder.outputFolderOverride = folder;
         recorder.OnEnable();   // Play 모드가 아니면 Unity가 부르지 않으므로 직접 부른다
@@ -166,7 +174,7 @@ public static class AutoPlayMenu
                 completed = false;
                 break;
             }
-            results.Add(PlayRun(run, recorder, style, seed, chooseUpgrade, startMaxHp, route));
+            results.Add(PlayRun(run, recorder, style, seed, chooseUpgrade, startMaxHp, route, upgradeTarget));
         }
         recorder.OnDisable();   // 폴더를 바꾸기 전에 중단된 판이 남아 있으면 저장한다
         return completed;
@@ -1921,15 +1929,798 @@ public static class AutoPlayMenu
     }
 
     // ---------------------------------------------------------------
+    // Phase 13-D (Docs/51): 봇 강화 대상 고정 실험 (T1b 런타임 적 수치)
+    // 휴식에서 강화할 카드만 고정하고, 전투·보상·봇 판단·대상 선택은 기존과 같다.
+    //  1) 회복·기존 규칙 조건을 먼저 돌려 3차 측정 T1b와 시드별로 같은지 확인한다 (하나라도 다르면 멈춘다)
+    //  2) 같으면 고정 대상 5개(곱셈 증폭·강타·타격·수비·속공)를 돌린다
+    // 적 수치 덮어쓰기·복구·파일 비교는 3차 측정과 같은 방식이다.
+    // 카드 강화는 런 안의 CardInstance 플래그만 바꾸므로 카드 에셋은 바뀌지 않는다 (확인용으로 파일 바이트만 비교)
+    // ---------------------------------------------------------------
+
+    private const string UpgradeFixedName = "Auto Play 13-D Upgrade Target Fixed (T1b)";
+    private const string ThirdMeasureFolder = "20261216_230825_13C3";   // 3차 측정 기록 폴더 (읽기만 한다)
+
+    /// <summary>고정할 강화 대상 하나</summary>
+    private class FixedTarget
+    {
+        public string cardName;     // 카드 이름 (CardData.cardName)
+        public string folderName;   // 결과 폴더 이름
+        public string assetPath;    // 카드 에셋 (파일이 바뀌지 않았는지 확인용)
+
+        public FixedTarget(string cardName, string folderName, string assetPath)
+        {
+            this.cardName = cardName;
+            this.folderName = folderName;
+            this.assetPath = assetPath;
+        }
+    }
+
+    private static readonly FixedTarget[] FixedTargets =
+    {
+        new FixedTarget("곱셈 증폭", "Up_Multiply", MultiplyAssetPath),
+        new FixedTarget("강타", "Up_HeavyStrike", "Assets/_Project/Data/Cards/HeavyStrike.asset"),
+        new FixedTarget("타격", "Up_Strike", "Assets/_Project/Data/Cards/Strike.asset"),
+        new FixedTarget("수비", "Up_Guard", "Assets/_Project/Data/Cards/Guard.asset"),
+        new FixedTarget("속공", "Up_QuickJab", "Assets/_Project/Data/Cards/QuickJab.asset")
+    };
+
+    // 시작 덱(타격 3·강타 1·속공 1·수비 4·재정렬 1)에 있는 대상: 휴식 도달 판 전부에서 보유해야 하고, 대체가 1판이라도 나오면 문제로 센다
+    private static readonly string[] StartDeckTargets = { "강타", "타격", "수비", "속공" };
+
+    /// <summary>한 조건(회복 / 기존 규칙 / 고정 대상)의 기록</summary>
+    private class TargetRun
+    {
+        public string label;        // 로그 이름
+        public string condition;    // upgrade_log.csv 칸: Heal / Rule / Fixed
+        public string cardName;     // 고정 대상 카드 이름 (회복·기존 규칙은 null)
+        public string folder;
+        public List<RunResult> results;
+    }
+
+    /// <summary>경로·성향 하나의 모든 조건</summary>
+    private class FixedStyle
+    {
+        public RouteResult route;
+        public StyleResult sr;
+        public TargetRun heal;      // sr.heal을 가리킨다
+        public TargetRun rule;      // sr.upgrade를 가리킨다 (기존 봇 규칙)
+        public List<TargetRun> targets = new List<TargetRun>();
+
+        public string Label
+        {
+            get { return route.label + " " + StyleName(sr.style); }
+        }
+    }
+
+    /// <summary>한 판의 보스전(전투 3) 기록</summary>
+    private class BossRow
+    {
+        public int turns;
+        public int loss;
+        public bool victory;
+    }
+
+    [MenuItem("Tools/Math Roguelike/" + UpgradeFixedName)]
+    public static void AutoPlayUpgradeTargetFixed()
+    {
+        const string tag = "13-D";
+        string exp = "[실험 " + tag + "] ";
+        string bot = "[봇 " + tag + "] ";
+        EnemyVersion version = EnemyVersionT1b;   // 3차 측정과 같은 값 그대로
+
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            EditorUtility.DisplayDialog(UpgradeFixedName, "Play 모드를 끈 다음 다시 실행해 주세요.", "확인");
+            return;
+        }
+        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) == null)
+        {
+            EditorUtility.DisplayDialog(UpgradeFixedName, "MainRun 씬이 없습니다.\n" + ScenePath, "확인");
+            return;
+        }
+
+        // 1) 실험 전 적 원래 값 확인 (3차와 같다). 다르면 이전 실험 값이 남아 있을 수 있으므로 멈춘다
+        string projectFolder = Directory.GetParent(Application.dataPath).FullName;
+        EnemyData[] enemies = new EnemyData[OriginalEnemyStats.Length];
+        byte[][] originalBytes = new byte[OriginalEnemyStats.Length][];
+        for (int i = 0; i < OriginalEnemyStats.Length; i++)
+        {
+            EnemyStatSet original = OriginalEnemyStats[i];
+            EnemyData data = AssetDatabase.LoadAssetAtPath<EnemyData>(original.assetPath);
+            if (data == null)
+            {
+                Debug.LogError(exp + "적 에셋이 없다: " + original.assetPath);
+                return;
+            }
+            Debug.Log(exp + "실험 전 " + original.label + ": HP " + data.maxHp + ", 수치 " + PatternText(data));
+            if (!StatsEqual(data, original))
+            {
+                Debug.LogError(exp + original.label + " 값이 원래 값(HP " + original.hp + ", 수치 " + ValuesText(original.values)
+                               + ")과 다르다. 이전 실험 값이 남아 있을 수 있음. 실험을 중단한다.");
+                return;
+            }
+            enemies[i] = data;
+            originalBytes[i] = File.ReadAllBytes(Path.Combine(projectFolder, original.assetPath));
+        }
+
+        // 카드 5종: 이름이 맞는지 확인하고, 끝난 뒤 파일이 그대로인지 비교하려고 바이트를 저장한다 (값은 바꾸지 않는다)
+        byte[][] cardBytes = new byte[FixedTargets.Length][];
+        for (int i = 0; i < FixedTargets.Length; i++)
+        {
+            CardData card = AssetDatabase.LoadAssetAtPath<CardData>(FixedTargets[i].assetPath);
+            if (card == null || card.cardName != FixedTargets[i].cardName)
+            {
+                Debug.LogError(exp + "카드 에셋이 없거나 이름이 다르다: " + FixedTargets[i].assetPath + " (기대 이름 " + FixedTargets[i].cardName + ")");
+                return;
+            }
+            Debug.Log(exp + "실험 전 카드 " + card.cardName + ": 수치 " + card.value + " → 강화 " + card.upgradedValue);
+            cardBytes[i] = File.ReadAllBytes(Path.Combine(projectFolder, FixedTargets[i].assetPath));
+        }
+
+        // 2) 3차 측정 T1b 기록이 있어야 재현성 확인을 할 수 있다 (읽기만 한다)
+        string thirdRoot = Path.Combine(Application.persistentDataPath, "RunStats_Bot", ThirdMeasureFolder, version.name);
+        if (!Directory.Exists(thirdRoot))
+        {
+            Debug.LogError(exp + "3차 측정 T1b 기록 폴더가 없다: " + thirdRoot + " (재현성 확인을 할 수 없어서 시작하지 않는다)");
+            return;
+        }
+
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+        {
+            return;   // 사용자가 취소
+        }
+        Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+        RunManager run = FindInScene<RunManager>(scene);
+        RunStatsRecorder recorder = FindInScene<RunStatsRecorder>(scene);
+        if (run == null || run.combat == null || run.combat.player == null || recorder == null)
+        {
+            Debug.LogError(exp + "MainRun 씬에 RunManager 또는 RunStatsRecorder가 없다. Build MainRun Scene을 먼저 실행하자.");
+            return;
+        }
+        MapData map = AssetDatabase.LoadAssetAtPath<MapData>(MainRunMapPath);
+        if (!CheckCandidateMap(map, run, enemies, tag))
+        {
+            return;
+        }
+
+        // 결과 폴더: RunStats_Bot/실행시각_13D/T1b/경로/성향/조건 (기존 폴더와 이름이 겹치지 않는다)
+        string root = Path.Combine(Application.persistentDataPath, "RunStats_Bot",
+                                   System.DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_13D");
+        string versionRoot = Path.Combine(root, version.name);
+        List<RouteResult> routes = MakeCandidateRoutes(versionRoot);   // Heal·Upgrade 폴더 이름은 3차와 같다
+        List<FixedStyle> fixedStyles = new List<FixedStyle>();
+        foreach (RouteResult item in routes)
+        {
+            foreach (StyleResult sr in item.styles)
+            {
+                FixedStyle fs = new FixedStyle();
+                fs.route = item;
+                fs.sr = sr;
+                fs.heal = new TargetRun { label = "회복", condition = "Heal", folder = sr.healFolder, results = sr.heal };
+                fs.rule = new TargetRun { label = "기존 규칙", condition = "Rule", folder = sr.upgradeFolder, results = sr.upgrade };
+                foreach (FixedTarget t in FixedTargets)
+                {
+                    fs.targets.Add(new TargetRun
+                    {
+                        label = "고정 " + t.cardName,
+                        condition = "Fixed",
+                        cardName = t.cardName,
+                        folder = Path.Combine(versionRoot, item.name, sr.style.ToString(), t.folderName),
+                        results = new List<RunResult>()
+                    });
+                }
+                fixedStyles.Add(fs);
+            }
+        }
+
+        StringBuilder info = new StringBuilder();   // 실행 중에는 일반 로그가 꺼지므로 모아 두었다가 나중에 출력
+        int problems = 0;
+        bool finished = true;       // 사용자가 취소하거나 점검에 실패하면 false
+        bool reproduced = false;    // 회복·기존 규칙이 3차 T1b와 모두 같았는지
+        int seeds = RunsPerCondition;
+        int startMaxHp = run.combat.player.startMaxHp;   // 씬에 있는 원래 값 그대로 (A76)
+        int played = 0;
+        System.Diagnostics.Stopwatch total = System.Diagnostics.Stopwatch.StartNew();
+
+        Random.State oldRandom = Random.state;
+        LogType oldFilter = Debug.unityLogger.filterLogType;
+        Debug.unityLogger.filterLogType = LogType.Error;   // 실행 중에는 에러만 표시
+        try
+        {
+            // 3) T1b 적용 (메모리 값만, 저장하지 않는다) 후 다시 읽어 확인
+            ApplyEnemyStats(enemies, OriginalEnemyStats);
+            ApplyEnemyStats(enemies, version.sets);
+            info.Append(exp).Append(version.name).Append(" 적용:");
+            for (int i = 0; i < OriginalEnemyStats.Length; i++)
+            {
+                EnemyData check = AssetDatabase.LoadAssetAtPath<EnemyData>(OriginalEnemyStats[i].assetPath);
+                info.Append(i == 0 ? " " : " / ").Append(OriginalEnemyStats[i].label).Append(" HP ").Append(OriginalEnemyStats[i].hp)
+                    .Append(" → ").Append(check.maxHp).Append(", 수치 ").Append(ValuesText(OriginalEnemyStats[i].values))
+                    .Append(" → ").Append(PatternText(check));
+                if (!StatsEqual(check, version.sets[i]))
+                {
+                    problems++;
+                    finished = false;
+                    Debug.LogError(exp + version.name + " 적용 실패: " + OriginalEnemyStats[i].label + " 다시 읽은 값이 다르다. 실험을 멈춘다.");
+                }
+            }
+            info.Append('\n');
+
+            // 자동 점검: 경로·성향마다 시드 1을 두 번 플레이해서 똑같은지 (기록하지 않음, 기존 방식)
+            if (finished)
+            {
+                recorder.recordEnabled = false;
+                foreach (RouteResult item in routes)
+                {
+                    foreach (StyleResult sr in item.styles)
+                    {
+                        string first = PlayRun(run, recorder, sr.style, 1, true, startMaxHp, item.route).trace.ToString();
+                        string second = PlayRun(run, recorder, sr.style, 1, true, startMaxHp, item.route).trace.ToString();
+                        if (first != second)
+                        {
+                            problems++;
+                            finished = false;
+                            Debug.LogError(exp + item.label + " " + StyleName(sr.style) + " 자동 점검 실패: 같은 시드인데 결과가 다르다. 실험을 멈춘다.");
+                        }
+                    }
+                }
+            }
+
+            // 4) 재현성 단계: 회복·기존 규칙 (3차와 같은 순서·폴더 이름)
+            if (finished)
+            {
+                recorder.recordEnabled = true;
+                foreach (RouteResult item in routes)
+                {
+                    foreach (StyleResult sr in item.styles)
+                    {
+                        finished = finished && PlayCondition(run, recorder, sr.style, false, sr.healFolder, sr.heal, seeds, startMaxHp, item.route);
+                        finished = finished && PlayCondition(run, recorder, sr.style, true, sr.upgradeFolder, sr.upgrade, seeds, startMaxHp, item.route);
+                        played += sr.heal.Count + sr.upgrade.Count;
+                    }
+                }
+            }
+
+            // 5) 3차 T1b와 시드별 판별 결과·최종 HP 비교. 경로마다 800판이 모두 같아야 본 측정을 한다
+            if (finished)
+            {
+                reproduced = true;
+                foreach (RouteResult item in routes)
+                {
+                    int compared, different;
+                    CompareWithThirdMeasure(item, thirdRoot, seeds, out compared, out different, exp);
+                    string text = exp + "재현성 확인 " + item.label + " (3차 " + ThirdMeasureFolder + "/" + version.name
+                                  + ", 회복·기존 규칙, 판별 결과·최종 HP): " + compared + "판 중 불일치 " + different;
+                    if (different == 0 && compared == 2 * 2 * seeds)
+                    {
+                        info.Append(text).Append(" → 일치\n");
+                    }
+                    else
+                    {
+                        reproduced = false;
+                        problems += Mathf.Max(1, different);
+                        Debug.LogError(text + " → 3차와 다르다. 고정 대상 실험을 하지 않고 멈춘다.");
+                    }
+                }
+                finished = reproduced;
+            }
+
+            // 6) 본 측정: 고정 대상 5개 (대상 순서대로, 경로·성향마다 200판)
+            if (finished)
+            {
+                for (int t = 0; t < FixedTargets.Length && finished; t++)
+                {
+                    foreach (FixedStyle fs in fixedStyles)
+                    {
+                        TargetRun tr = fs.targets[t];
+                        finished = finished && PlayCondition(run, recorder, fs.sr.style, true, tr.folder, tr.results, seeds, startMaxHp,
+                                                             fs.route.route, tr.cardName);
+                        played += tr.results.Count;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            // 중간에 멈추거나 예외가 나도 항상 원래 값으로 되돌린다
+            ApplyEnemyStats(enemies, OriginalEnemyStats);
+            recorder.OnDisable();
+            EditorUtility.ClearProgressBar();
+            Debug.unityLogger.filterLogType = oldFilter;
+            Random.state = oldRandom;
+            run.forceLinearMode = false;   // 런타임 전용 값. 씬을 다시 열면 어차피 사라진다
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);   // 저장하지 않고 다시 연다
+        }
+        total.Stop();
+
+        // 요약 로그를 모아 summary.txt로도 저장한다 (콘솔 로그와 같은 글)
+        StringBuilder summary = new StringBuilder();
+        Application.LogCallback collect = (condition, stackTrace, type) =>
+        {
+            summary.Append(type == LogType.Log ? "" : "[" + type + "] ").Append(condition).Append('\n');
+        };
+        Application.logMessageReceived += collect;
+        try
+        {
+            // 7) 복구 검증: 적 값·적 파일 바이트·카드 5종 파일 바이트
+            bool valuesRestored = true;
+            bool fileSame = true;
+            StringBuilder restored = new StringBuilder();
+            for (int i = 0; i < OriginalEnemyStats.Length; i++)
+            {
+                EnemyStatSet original = OriginalEnemyStats[i];
+                EnemyData check = AssetDatabase.LoadAssetAtPath<EnemyData>(original.assetPath);
+                valuesRestored = valuesRestored && check != null && StatsEqual(check, original);
+                fileSame = fileSame && BytesEqual(originalBytes[i], File.ReadAllBytes(Path.Combine(projectFolder, original.assetPath)));
+                restored.Append(i == 0 ? "" : " / ").Append(original.label).Append(" HP ")
+                    .Append(check != null ? check.maxHp.ToString() : "null").Append(", 수치 ").Append(check != null ? PatternText(check) : "null");
+            }
+            string verify = "[실험 검증] " + (valuesRestored ? "복구 완료" : "복구 실패") + " (" + restored + ") / "
+                            + (fileSame ? "파일 변경 없음" : "파일이 바뀌었다!");
+            if (valuesRestored && fileSame)
+            {
+                Debug.Log(verify);
+            }
+            else
+            {
+                problems++;
+                Debug.LogError(verify);
+            }
+
+            bool cardsSame = true;
+            for (int i = 0; i < FixedTargets.Length; i++)
+            {
+                cardsSame = cardsSame && BytesEqual(cardBytes[i], File.ReadAllBytes(Path.Combine(projectFolder, FixedTargets[i].assetPath)));
+            }
+            string cardVerify = "[실험 검증] 카드 에셋 5종 (곱셈 증폭·강타·타격·수비·속공) " + (cardsSame ? "파일 변경 없음" : "파일이 바뀌었다!")
+                                + " (강화는 런 안의 CardInstance만 바꾼다)";
+            if (cardsSame)
+            {
+                Debug.Log(cardVerify);
+            }
+            else
+            {
+                problems++;
+                Debug.LogError(cardVerify);
+            }
+
+            Debug.Log(info.ToString().TrimEnd('\n'));
+            if (!reproduced)
+            {
+                Debug.LogError(exp + "회복·기존 규칙이 3차 T1b와 일치하지 않았거나 확인 전에 멈췄다. 고정 대상 결과는 없다.");
+            }
+
+            // 8) 요약: ①~⑤ (회복·기존 규칙, 3차와 같은 형식) → 강화 대상별 비교
+            CandidateRun cr = new CandidateRun();
+            cr.version = version;
+            cr.seeds = seeds;
+            cr.routes = routes;
+            Debug.Log(bot + "===== " + version.name + " 회복·기존 규칙 (시드 1~" + seeds + ", Docs/48 판정, 3차와 같아야 함) =====");
+            PrintCandidateApplied(cr, map, enemies, tag);
+            foreach (RouteResult item in routes)
+            {
+                problems += PrintCandidateRoute48(version.name, item, tag);
+                Debug.Log(bot + version.name + " " + item.label + " 전투 1 평균 턴: 13-D 확인 예정 미해결 (봇 방어 행동 정책 영향 가능성), 통과 처리하지 않음");
+            }
+            PrintEliteCriterion(cr, tag);
+
+            if (reproduced)
+            {
+                foreach (FixedStyle fs in fixedStyles)
+                {
+                    problems += PrintFixedStyle(fs, bot);
+                }
+            }
+
+            string ending = bot + (finished ? "완료" : "중단됨 (여기까지의 기록은 저장됨)") + " - 실행 " + played + "판, 문제 " + problems
+                            + "개, 전체 시간 " + total.Elapsed.TotalSeconds.ToString("0.0") + "초, CSV 위치: " + root;
+            if (problems == 0)
+            {
+                Debug.Log(ending);
+            }
+            else
+            {
+                Debug.LogError(ending);
+            }
+        }
+        finally
+        {
+            Application.logMessageReceived -= collect;
+        }
+
+        Directory.CreateDirectory(root);
+        WriteUpgradeLog(Path.Combine(root, "upgrade_log.csv"), fixedStyles);
+        Debug.Log(bot + "강화 기록 저장: " + Path.Combine(root, "upgrade_log.csv"));
+        File.WriteAllText(Path.Combine(root, "summary.txt"), summary.ToString(), new UTF8Encoding(false));
+        Debug.Log(bot + "요약 저장: " + Path.Combine(root, "summary.txt"));
+        string desktop = System.Environment.GetFolderPath(System.Environment.SpecialFolder.DesktopDirectory);
+        string copyPath = Path.Combine(desktop, "13D_summary.txt");
+        File.Copy(Path.Combine(root, "summary.txt"), copyPath, true);
+        Debug.Log(bot + "요약 바탕화면 복사: " + copyPath);
+    }
+
+    // 회복·기존 규칙 결과를 3차 측정 T1b의 같은 조건 CSV와 시드별로 비교 (RunSummary의 Result·FinalHp)
+    private static void CompareWithThirdMeasure(RouteResult item, string thirdRoot, int seeds, out int compared, out int different, string exp)
+    {
+        compared = 0;
+        different = 0;
+        foreach (StyleResult sr in item.styles)
+        {
+            string[] conditions = { "Heal", "Upgrade" };
+            string[] folders = { sr.healFolder, sr.upgradeFolder };
+            for (int c = 0; c < 2; c++)
+            {
+                string thirdFolder = Path.Combine(thirdRoot, item.name, sr.style.ToString(), conditions[c]);
+                List<string> mine = ReadRunSummaries(folders[c], seeds);
+                List<string> third = ReadRunSummaries(thirdFolder, seeds);
+                for (int s = 0; s < seeds; s++)
+                {
+                    compared++;
+                    string a = s < mine.Count ? mine[s] : "없음";
+                    string b = s < third.Count ? third[s] : "없음";
+                    if (a != b)
+                    {
+                        different++;
+                        Debug.LogError(exp + "재현성 " + item.label + " " + StyleName(sr.style) + " " + conditions[c] + " 시드 " + (s + 1)
+                                       + ": 이번 " + a + " / 3차 " + b);
+                    }
+                }
+            }
+        }
+    }
+
+    // 폴더의 CSV를 이름 순(= 시드 순)으로 앞에서 count개 읽어 보스전(전투 3) 줄을 돌려준다. 보스전까지 못 간 판은 null
+    private static BossRow[] ReadBossPerSeed(string folder, int count)
+    {
+        BossRow[] rows = new BossRow[count];
+        if (!Directory.Exists(folder))
+        {
+            return rows;
+        }
+        List<string> files = new List<string>(Directory.GetFiles(folder, "*.csv"));
+        files.Sort(System.StringComparer.Ordinal);
+        for (int i = 0; i < Mathf.Min(count, files.Count); i++)
+        {
+            foreach (string line in File.ReadAllLines(files[i]))
+            {
+                string[] cells = line.Split(',');
+                int number, turnCount, startHp, endHp;
+                if (cells[0] != "Battle" || cells.Length < 16 || !int.TryParse(cells[2], out number) || number != 3
+                    || !int.TryParse(cells[5], out turnCount) || !int.TryParse(cells[6], out startHp) || !int.TryParse(cells[7], out endHp))
+                {
+                    continue;
+                }
+                rows[i] = new BossRow { turns = turnCount, loss = startHp - endHp, victory = cells[cells.Length - 1] == "Victory" };
+            }
+        }
+        return rows;
+    }
+
+    // 경로·성향 하나의 강화 대상별 요약 (Docs/51 요약 항목 1~7). 문제 수를 돌려준다
+    private static int PrintFixedStyle(FixedStyle fs, string bot)
+    {
+        int problems = 0;
+        bool defensive = fs.sr.style == BotStyle.Defensive;
+        string head = bot + "T1b " + fs.Label;
+        string kind = defensive ? "정식 ③" : "참고 (③ 정식 판정은 수비형)";
+        Debug.Log(bot + "===== T1b " + fs.Label + " 강화 대상 고정 (경로 " + string.Join(" → ", fs.route.route) + ") =====");
+
+        List<RunResult> heal = fs.heal.results;
+        BossRow[] healBoss = ReadBossPerSeed(fs.heal.folder, heal.Count);
+        Debug.Log(head + " 회복: 클리어 " + RateOf(heal, AllIndices(heal.Count)) + " / " + BossText(healBoss, AllIndices(heal.Count)));
+
+        List<TargetRun> conditions = new List<TargetRun> { fs.rule };
+        conditions.AddRange(fs.targets);
+        string bestAllName = null, bestPureName = null;
+        double bestAll = double.MaxValue, bestPure = double.MaxValue;
+        int bestPureCount = 0;
+        foreach (TargetRun t in conditions)
+        {
+            List<RunResult> list = t.results;
+            if (list.Count == 0)
+            {
+                continue;
+            }
+            if (list.Count != heal.Count)
+            {
+                problems++;
+                Debug.LogError(head + " " + t.label + ": 판 수 " + list.Count + "가 회복 " + heal.Count + "과 다르다.");
+                continue;
+            }
+            BossRow[] boss = ReadBossPerSeed(t.folder, list.Count);
+            string name = head + " " + t.label;
+            bool isFixed = t.cardName != null;
+
+            // 1) 보유·대체·실제 강화된 카드 분포
+            int owned = 0, fallback = 0, failed = 0;
+            List<int> all = AllIndices(list.Count);
+            List<int> rested = new List<int>();
+            List<int> pure = new List<int>();       // 지정 카드를 실제로 강화한 판
+            List<int> replaced = new List<int>();   // 대체된 판
+            SortedDictionary<string, int> dist = new SortedDictionary<string, int>(System.StringComparer.Ordinal);
+            for (int i = 0; i < list.Count; i++)
+            {
+                RunResult r = list[i];
+                if (!r.reachedRest)
+                {
+                    continue;
+                }
+                rested.Add(i);
+                if (r.targetOwned) owned++;
+                if (r.fallback)
+                {
+                    fallback++;
+                    replaced.Add(i);
+                }
+                if (!r.upgradeSuccess) failed++;
+                if (r.upgradedCard != null)
+                {
+                    int n;
+                    dist.TryGetValue(r.upgradedCard, out n);
+                    dist[r.upgradedCard] = n + 1;
+                }
+                if (isFixed && r.upgradeSuccess && !r.fallback && r.upgradedCard == t.cardName)
+                {
+                    pure.Add(i);
+                }
+            }
+            List<string> distText = new List<string>();
+            foreach (KeyValuePair<string, int> pair in dist)
+            {
+                distText.Add(pair.Key + " " + pair.Value);
+            }
+            Debug.Log(name + " 판 수: 실행 " + list.Count + " / 휴식 도달 " + rested.Count
+                      + (isFixed ? " / 지정 카드 보유 " + owned + " / 대체 " + fallback : "")
+                      + " / 실제 강화된 카드: " + (distText.Count > 0 ? string.Join(", ", distText) : "없음")
+                      + (failed > 0 ? " / 강화 실패 " + failed : ""));
+            if (failed > 0)
+            {
+                problems += failed;
+                Debug.LogError(name + ": 휴식 강화 실패 " + failed + "판");
+            }
+            if (isFixed && System.Array.IndexOf(StartDeckTargets, t.cardName) >= 0 && (fallback > 0 || owned != rested.Count))
+            {
+                problems += Mathf.Max(1, fallback);
+                Debug.LogError(name + ": 시작 덱에 있는 카드인데 대체 " + fallback + "판 / 보유 " + owned + " (휴식 도달 " + rested.Count + ")");
+            }
+
+            // 고정 대상: CSV 수·중단 확인, 휴식 전 플레이가 회복판과 같은지 (기존 규칙은 위 Docs/48 요약에서 이미 확인)
+            if (isFixed)
+            {
+                string plain = "13-D T1b " + fs.Label + " " + t.label;   // 두 함수가 앞에 "[봇] "을 붙인다
+                problems += PrintCondition(plain, list, t.folder);
+                problems += PrintPairs(plain, heal, list);
+            }
+
+            // 2) 클리어율
+            Debug.Log(name + " 클리어율: 전체 " + RateOf(list, all)
+                      + (isFixed ? " / 지정 카드 실제 강화 판만 " + RateOf(list, pure) + " / 대체 판 (참고) " + RateOf(list, replaced) : ""));
+
+            // 3) ③ = 회복 − 강화 (전체 판 / 실제 강화 판의 시드만)
+            double gapAll = GapOn(heal, list, all);
+            StringBuilder gapText = new StringBuilder();
+            gapText.Append(name).Append(" ③ 회복−강화 (").Append(kind).Append("): 전체 판 ").Append(GapText(gapAll))
+                .Append(" (회복 ").Append(RateOf(heal, all)).Append(" / 강화 ").Append(RateOf(list, all)).Append(") → ").Append(GapVerdict(gapAll));
+            if (isFixed)
+            {
+                if (pure.Count > 0)
+                {
+                    double gapPure = GapOn(heal, list, pure);
+                    gapText.Append("\n  실제 강화 판의 시드만 ").Append(pure.Count).Append("판: ").Append(GapText(gapPure))
+                        .Append(" (같은 시드 회복 ").Append(RateOf(heal, pure)).Append(" / 강화 ").Append(RateOf(list, pure)).Append(") → ").Append(GapVerdict(gapPure));
+                    if (gapPure < bestPure)
+                    {
+                        bestPure = gapPure;
+                        bestPureName = t.cardName;
+                        bestPureCount = pure.Count;
+                    }
+                }
+                else
+                {
+                    gapText.Append("\n  실제 강화 판의 시드만: 0판 (N/A)");
+                }
+                if (gapAll < bestAll)
+                {
+                    bestAll = gapAll;
+                    bestAllName = t.cardName;
+                }
+            }
+            Debug.Log(gapText.ToString());
+
+            // 4) 보스전 평균 턴·HP 손실
+            Debug.Log(name + " 보스전 (전체 판): " + BossText(boss, all)
+                      + (isFixed ? "\n  보스전 (실제 강화 판만): " + BossText(boss, pure) + " / 같은 시드 회복판 " + BossText(healBoss, pure) : ""));
+
+            // 5) 같은 시드 회복·강화 둘 다 클리어한 판의 보스 손실
+            Debug.Log(name + " 같은 시드 둘 다 클리어 (휴식 도달 판): " + BothClearedText(heal, healBoss, list, boss, rested)
+                      + (isFixed ? "\n  (실제 강화 판만): " + BothClearedText(heal, healBoss, list, boss, pure) : ""));
+
+            // 6) 휴식 직전 HP 구간별 클리어 수
+            Debug.Log(name + " 휴식 직전 HP 구간 (판수 / 회복판 클리어 / 강화판 클리어), 휴식 도달 판: " + BucketText(heal, list, rested)
+                      + (isFixed ? "\n  실제 강화 판만: " + BucketText(heal, list, pure) : ""));
+        }
+
+        // 7) 고정 대상 중 ③이 가장 작은 대상
+        StringBuilder best = new StringBuilder();
+        best.Append(head).Append(" ③이 가장 작은 고정 대상 (").Append(kind).Append("): 전체 판 ")
+            .Append(bestAllName != null ? bestAllName + " " + GapText(bestAll) + " → " + GapVerdict(bestAll) : "N/A")
+            .Append(" / 실제 강화 판 시드 기준 ")
+            .Append(bestPureName != null ? bestPureName + " " + GapText(bestPure) + " (" + bestPureCount + "판) → " + GapVerdict(bestPure) : "N/A");
+        Debug.Log(best.ToString());
+        if (defensive && bestPureName != null && System.Math.Round(bestPure, 6) > 20.0)
+        {
+            Debug.Log(head + " 가장 효과적인 강화 대상(" + bestPureName + ")으로도 ③이 20%p를 넘는다: "
+                      + "기존 봇 강화 우선순위 편향만으로는 차이를 설명하기 어렵다 (휴식 회복량을 유일한 원인으로 단정하지 않음. 보스전 손실 감소량·HP 구간 결과와 함께 본다)");
+        }
+        return problems;
+    }
+
+    private static List<int> AllIndices(int count)
+    {
+        List<int> list = new List<int>();
+        for (int i = 0; i < count; i++)
+        {
+            list.Add(i);
+        }
+        return list;
+    }
+
+    // 고른 판들의 클리어율 "00.0% (클리어/판수)"
+    private static string RateOf(List<RunResult> list, List<int> idx)
+    {
+        int cleared = 0;
+        foreach (int i in idx)
+        {
+            if (list[i].cleared) cleared++;
+        }
+        return idx.Count > 0 ? (cleared * 100.0 / idx.Count).ToString("0.0") + "% (" + cleared + "/" + idx.Count + ")" : "N/A (0판)";
+    }
+
+    // ③ = 같은 시드 묶음에서 회복 클리어율 − 강화 클리어율 (%p). 양수면 회복이 높다
+    private static double GapOn(List<RunResult> heal, List<RunResult> upgrade, List<int> idx)
+    {
+        int h = 0, u = 0;
+        foreach (int i in idx)
+        {
+            if (heal[i].cleared) h++;
+            if (upgrade[i].cleared) u++;
+        }
+        return idx.Count > 0 ? (h - u) * 100.0 / idx.Count : 0.0;
+    }
+
+    private static string GapText(double gap)
+    {
+        return gap.ToString("+0.0;-0.0;0.0") + "%p";
+    }
+
+    // Docs/48 6장: 20%p 이하 통과 / 20 초과 ~ 21 이하 근접 미달 / 21 초과 미달
+    private static string GapVerdict(double gap)
+    {
+        double g = System.Math.Round(gap, 6);   // 나눗셈 오차 제거
+        return g <= 20.0 ? "통과" : (g <= 21.0 ? "근접 미달" : "미달");
+    }
+
+    // 고른 판들의 보스전 평균 턴(반올림 + 원본)과 평균 HP 손실 (이긴 전투 / 전체)
+    private static string BossText(BossRow[] boss, List<int> idx)
+    {
+        int played = 0, turns = 0, lossAll = 0, wins = 0, lossWins = 0;
+        foreach (int i in idx)
+        {
+            BossRow b = i < boss.Length ? boss[i] : null;
+            if (b == null)
+            {
+                continue;   // 보스전까지 못 간 판
+            }
+            played++;
+            turns += b.turns;
+            lossAll += b.loss;
+            if (b.victory)
+            {
+                wins++;
+                lossWins += b.loss;
+            }
+        }
+        if (played == 0)
+        {
+            return "보스전 0판";
+        }
+        double raw = (double)turns / played;
+        return "보스전 " + played + "판: 평균 턴 " + Round1(raw).ToString("0.0") + " (원본 " + raw.ToString("0.000") + ") / 평균 HP 손실 이긴 전투 "
+               + Average(lossWins, wins) + " (" + wins + "판) / 전체 " + Average(lossAll, played);
+    }
+
+    // 같은 시드에서 회복판·강화판 둘 다 클리어한 판의 보스 손실 비교
+    private static string BothClearedText(List<RunResult> heal, BossRow[] healBoss, List<RunResult> up, BossRow[] upBoss, List<int> idx)
+    {
+        int n = 0, healLoss = 0, upLoss = 0, healTurns = 0, upTurns = 0;
+        foreach (int i in idx)
+        {
+            BossRow h = i < healBoss.Length ? healBoss[i] : null;
+            BossRow u = i < upBoss.Length ? upBoss[i] : null;
+            if (!heal[i].cleared || !up[i].cleared || h == null || u == null)
+            {
+                continue;
+            }
+            n++;
+            healLoss += h.loss;
+            upLoss += u.loss;
+            healTurns += h.turns;
+            upTurns += u.turns;
+        }
+        if (n == 0)
+        {
+            return "0판";
+        }
+        return n + "판: 보스 손실 회복판 " + Average(healLoss, n) + " / 강화판 " + Average(upLoss, n) + " / 강화로 줄어든 손실 "
+               + ((double)(healLoss - upLoss) / n).ToString("0.0") + " / 보스 턴 회복 " + Average(healTurns, n) + " → 강화 " + Average(upTurns, n);
+    }
+
+    // 휴식 직전 HP 구간별 "판수/회복판 클리어/강화판 클리어"
+    private static string BucketText(List<RunResult> heal, List<RunResult> up, List<int> idx)
+    {
+        string[] names = { "0~9(참고)", "10~19", "20~29", "30 이상" };
+        int[] count = new int[4], healCleared = new int[4], upCleared = new int[4];
+        foreach (int i in idx)
+        {
+            if (!up[i].reachedRest)
+            {
+                continue;
+            }
+            int hp = up[i].restHp;
+            int b = hp < 10 ? 0 : (hp < 20 ? 1 : (hp < 30 ? 2 : 3));
+            count[b]++;
+            if (heal[i].cleared) healCleared[b]++;
+            if (up[i].cleared) upCleared[b]++;
+        }
+        List<string> parts = new List<string>();
+        for (int b = 0; b < 4; b++)
+        {
+            parts.Add(names[b] + " " + count[b] + "/" + healCleared[b] + "/" + upCleared[b]);
+        }
+        return string.Join(", ", parts);
+    }
+
+    // 판마다 강화 기록 (RunStats CSV와 별도 파일). 회복·기존 규칙 판도 같이 적는다
+    private static void WriteUpgradeLog(string path, List<FixedStyle> fixedStyles)
+    {
+        StringBuilder csv = new StringBuilder();
+        csv.Append("Route,Style,Condition,Target,Seed,ReachedRest,RestHp,TargetOwned,Fallback,UpgradedCard,UpgradeSuccess,Result,FinalHp\n");
+        foreach (FixedStyle fs in fixedStyles)
+        {
+            List<TargetRun> conditions = new List<TargetRun> { fs.heal, fs.rule };
+            conditions.AddRange(fs.targets);
+            foreach (TargetRun t in conditions)
+            {
+                bool isFixed = t.cardName != null;
+                string target = isFixed ? t.cardName : (t.condition == "Rule" ? "기존 규칙" : "-");
+                foreach (RunResult r in t.results)
+                {
+                    string result = r.stuckReason != null ? "Stuck" : (r.cleared ? "Cleared" : "Failed");
+                    csv.Append(fs.route.name).Append(',').Append(fs.sr.style).Append(',').Append(t.condition).Append(',').Append(target)
+                        .Append(',').Append(r.seed).Append(',').Append(r.reachedRest ? 1 : 0)
+                        .Append(',').Append(r.reachedRest ? r.restHp.ToString() : "")
+                        .Append(',').Append(isFixed && r.reachedRest ? (r.targetOwned ? "1" : "0") : "")
+                        .Append(',').Append(isFixed && r.reachedRest ? (r.fallback ? "1" : "0") : "")
+                        .Append(',').Append(r.upgradedCard ?? "")
+                        .Append(',').Append(r.upgradedCard != null ? (r.upgradeSuccess ? "1" : "0") : "")
+                        .Append(',').Append(result).Append(',').Append(r.finalHp).Append('\n');
+                }
+            }
+        }
+        File.WriteAllText(path, csv.ToString(), new UTF8Encoding(true));   // BOM 포함 (엑셀 한글 깨짐 방지)
+    }
+
+    // ---------------------------------------------------------------
     // 런 1판
     // ---------------------------------------------------------------
 
     // route: (Phase 13-C) null이면 기존 직선 진행. 있으면 맵 모드로 이 순서대로 노드를 고른다 (13-C 측정 한정 예외, Docs/44)
     private static RunResult PlayRun(RunManager run, RunStatsRecorder recorder, BotStyle style, int seed, bool chooseUpgrade,
-                                     int startMaxHp, int[] route = null)
+                                     int startMaxHp, int[] route = null, string upgradeTarget = null)
     {
         RunResult result = new RunResult();
         result.seed = seed;
+        result.upgradeTarget = upgradeTarget;   // (Phase 13-D) 기록용. null이면 기존 규칙
         CombatManager combat = run.combat;
 
         Random.InitState(seed);   // 카드 섞기 난수
@@ -1964,7 +2755,7 @@ public static class AutoPlayMenu
                     result.reachedRest = true;
                     result.restHp = combat.player.combatant.currentHp;
                     result.traceUntilRest = result.trace.ToString();
-                    ChooseRest(run, result, chooseUpgrade);
+                    ChooseRest(run, result, chooseUpgrade, upgradeTarget);
                     break;
                 case RunState.OnMap:
                     // (Phase 13-C) 맵 경로 봇만 여기로 온다. 직선 진행은 OnMap이 되지 않는다
@@ -2207,7 +2998,9 @@ public static class AutoPlayMenu
         }
     }
 
-    private static void ChooseRest(RunManager run, RunResult result, bool chooseUpgrade)
+    // upgradeTarget: (Phase 13-D) 강화할 카드 이름. 후보에 있으면 그 카드(처음 찾은 1장), 없으면 기존 규칙으로 대체.
+    //                null이면 지정 블록을 건너뛰어 기존과 완전히 같은 순서로 고른다
+    private static void ChooseRest(RunManager run, RunResult result, bool chooseUpgrade, string upgradeTarget = null)
     {
         if (!chooseUpgrade)
         {
@@ -2226,12 +3019,21 @@ public static class AutoPlayMenu
             return;
         }
         CardInstance chosen = null;
-        foreach (string cardName in UpgradeOrder)
+        if (upgradeTarget != null)
         {
-            chosen = candidates.Find(card => card.data.cardName == cardName);
-            if (chosen != null)
+            chosen = candidates.Find(card => card.data.cardName == upgradeTarget);
+            result.targetOwned = chosen != null;
+            result.fallback = chosen == null;   // 없으면 아래 기존 규칙으로 대체
+        }
+        if (chosen == null)
+        {
+            foreach (string cardName in UpgradeOrder)
             {
-                break;
+                chosen = candidates.Find(card => card.data.cardName == cardName);
+                if (chosen != null)
+                {
+                    break;
+                }
             }
         }
         if (chosen == null)
@@ -2239,7 +3041,9 @@ public static class AutoPlayMenu
             chosen = candidates[0];
         }
         result.trace.Append("강화 ").Append(chosen.data.cardName).Append(' ');
-        if (!run.RestUpgrade(chosen))
+        result.upgradedCard = chosen.data.cardName;
+        result.upgradeSuccess = run.RestUpgrade(chosen);
+        if (!result.upgradeSuccess)
         {
             result.stuckReason = "휴식 강화가 거절됨";
         }
