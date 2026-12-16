@@ -957,6 +957,809 @@ public static class AutoPlayMenu
     }
 
     // ---------------------------------------------------------------
+    // Phase 13-C 2차 (Docs/46): 봇 적 수치 런타임 덮어쓰기 + T1/T2 후보 측정
+    // 갑각벌레·분노버섯·주술사의 최대 HP와 패턴 "수치"만 실행 중 메모리에서 바꾼다 (12-A 곱셈 증폭 실험과 같은 방식).
+    // 저장(SetDirty·SaveAssets)하지 않고, 끝나면(예외·취소 포함) 항상 원래 값으로 되돌린 뒤 파일이 그대로인지 확인한다.
+    // 행동 순서·종류·효과 종류·지속시간은 건드리지 않는다. 슬라임·맵·시작 위치도 그대로다.
+    // 맵 경로·봇 판단·시드는 13-C 1차 메뉴와 같다 (PlayCondition·PlayRun을 그대로 부른다).
+    // ---------------------------------------------------------------
+
+    private const string CandidatesName = "Auto Play Map Routes 13-C Candidates (T1, T2)";
+    private const string FirstMeasureFolder = "20261214_235624_13C";   // 1차 측정 기록 폴더 (읽기만 한다)
+    private const int CheckSeeds = 20;                                  // 덮어쓰기 없음(B0)으로 1차와 비교할 시드 수
+
+    private const string ShellBeetlePath = "Assets/_Project/Data/Enemies/ShellBeetle.asset";
+    private const string RageMushroomPath = "Assets/_Project/Data/Enemies/RageMushroom.asset";
+    private const string ShamanPath = "Assets/_Project/Data/Enemies/Shaman.asset";
+
+    /// <summary>적 한 종류의 덮어쓸 값: 최대 HP + 패턴 수치 (패턴 순서대로)</summary>
+    private class EnemyStatSet
+    {
+        public string assetPath;
+        public string label;
+        public int hp;
+        public int[] values;
+
+        public EnemyStatSet(string assetPath, string label, int hp, params int[] values)
+        {
+            this.assetPath = assetPath;
+            this.label = label;
+            this.hp = hp;
+            this.values = values;
+        }
+    }
+
+    /// <summary>적 수치 버전 하나 (적 3종의 값 묶음). 3종 순서는 OriginalEnemyStats와 같다</summary>
+    private class EnemyVersion
+    {
+        public string name;
+        public EnemyStatSet[] sets;
+
+        public EnemyVersion(string name, params EnemyStatSet[] sets)
+        {
+            this.name = name;
+            this.sets = sets;
+        }
+    }
+
+    // 원래 값 (Docs/43). 실험 전 에셋 값이 이것과 다르면 이전 실험 값이 남은 것으로 보고 멈춘다
+    // 갑각벌레 [방어, 공격, 방어, 공격] / 분노버섯 [공격, 자기 강화, 공격, 공격] / 주술사 [아군 강화, 공격, 아군 회복]
+    private static readonly EnemyStatSet[] OriginalEnemyStats =
+    {
+        new EnemyStatSet(ShellBeetlePath, "갑각벌레", 34, 14, 6, 14, 12),
+        new EnemyStatSet(RageMushroomPath, "분노버섯", 28, 5, 3, 5, 5),
+        new EnemyStatSet(ShamanPath, "주술사", 26, 2, 4, 6)
+    };
+
+    // B0 = 덮어쓰기 없음 (1차 측정과 같아야 한다. 20시드 확인용)
+    private static readonly EnemyVersion EnemyVersionB0 = new EnemyVersion("B0", OriginalEnemyStats);
+
+    // T1 중간 후보 (Docs/46)
+    private static readonly EnemyVersion EnemyVersionT1 = new EnemyVersion("T1",
+        new EnemyStatSet(ShellBeetlePath, "갑각벌레", 40, 14, 9, 14, 16),
+        new EnemyStatSet(RageMushroomPath, "분노버섯", 34, 7, 3, 7, 7),
+        new EnemyStatSet(ShamanPath, "주술사", 30, 3, 7, 6));
+
+    // T2 강함 후보 (Docs/46)
+    private static readonly EnemyVersion EnemyVersionT2 = new EnemyVersion("T2",
+        new EnemyStatSet(ShellBeetlePath, "갑각벌레", 44, 14, 11, 14, 18),
+        new EnemyStatSet(RageMushroomPath, "분노버섯", 38, 8, 4, 8, 8),
+        new EnemyStatSet(ShamanPath, "주술사", 32, 4, 9, 8));
+
+    /// <summary>버전 하나를 실행한 결과 (위쪽·아래쪽 경로)</summary>
+    private class CandidateRun
+    {
+        public EnemyVersion version;
+        public int seeds;
+        public List<RouteResult> routes = new List<RouteResult>();
+        public double seconds;
+    }
+
+    /// <summary>CSV에서 모은 전투 구간 하나(전투 1·2·3)의 값</summary>
+    private class BattleStats
+    {
+        public int played;     // 치른 판
+        public int defeats;    // 패배
+        public int turns;      // 턴 합
+        public int lossAll;    // HP 손실 합 (전체)
+        public int wins;       // 이긴 판
+        public int lossWins;   // HP 손실 합 (이긴 전투만)
+        public int dealtMin = int.MaxValue;   // 이긴 전투의 DealtHp 최소 (적 최대 HP 합 확인용)
+        public int dealtMax = int.MinValue;
+        public SortedSet<string> enemies = new SortedSet<string>();
+    }
+
+    [MenuItem("Tools/Math Roguelike/" + CandidatesName)]
+    public static void AutoPlayMapRouteCandidates()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            EditorUtility.DisplayDialog(CandidatesName, "Play 모드를 끈 다음 다시 실행해 주세요.", "확인");
+            return;
+        }
+        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) == null)
+        {
+            EditorUtility.DisplayDialog(CandidatesName, "MainRun 씬이 없습니다.\n" + ScenePath, "확인");
+            return;
+        }
+
+        // 1) 실험 전 원래 값 기록. Docs/43 값과 다르면 이전 실험 값이 남아 있을 수 있으므로 멈춘다
+        string projectFolder = Directory.GetParent(Application.dataPath).FullName;
+        EnemyData[] enemies = new EnemyData[OriginalEnemyStats.Length];
+        byte[][] originalBytes = new byte[OriginalEnemyStats.Length][];
+        for (int i = 0; i < OriginalEnemyStats.Length; i++)
+        {
+            EnemyStatSet original = OriginalEnemyStats[i];
+            EnemyData data = AssetDatabase.LoadAssetAtPath<EnemyData>(original.assetPath);
+            if (data == null)
+            {
+                Debug.LogError("[실험 13-C2] 적 에셋이 없다: " + original.assetPath);
+                return;
+            }
+            Debug.Log("[실험 13-C2] 실험 전 " + original.label + ": HP " + data.maxHp + ", 수치 " + PatternText(data));
+            if (!StatsEqual(data, original))
+            {
+                Debug.LogError("[실험 13-C2] " + original.label + " 값이 원래 값(HP " + original.hp + ", 수치 " + ValuesText(original.values)
+                               + ")과 다르다. 이전 실험 값이 남아 있을 수 있음. 실험을 중단한다.");
+                return;
+            }
+            enemies[i] = data;
+            originalBytes[i] = File.ReadAllBytes(Path.Combine(projectFolder, original.assetPath));   // 끝난 뒤 바이트로 비교한다
+        }
+
+        string firstRoot = Path.Combine(Application.persistentDataPath, "RunStats_Bot", FirstMeasureFolder);
+        if (!Directory.Exists(firstRoot))
+        {
+            Debug.LogError("[실험 13-C2] 1차 측정 기록 폴더가 없다: " + firstRoot + " (20시드 비교를 할 수 없어서 시작하지 않는다)");
+            return;
+        }
+
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+        {
+            return;   // 사용자가 취소
+        }
+        Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+        RunManager run = FindInScene<RunManager>(scene);
+        RunStatsRecorder recorder = FindInScene<RunStatsRecorder>(scene);
+        if (run == null || run.combat == null || run.combat.player == null || recorder == null)
+        {
+            Debug.LogError("[실험 13-C2] MainRun 씬에 RunManager 또는 RunStatsRecorder가 없다. Build MainRun Scene을 먼저 실행하자.");
+            return;
+        }
+
+        // 2) 사전 확인: 1차와 같은 맵·경로·적 조합인지, 맵 노드의 적이 방금 읽은 에셋과 같은 객체인지
+        MapData map = AssetDatabase.LoadAssetAtPath<MapData>(MainRunMapPath);
+        if (!CheckCandidateMap(map, run, enemies))
+        {
+            return;
+        }
+
+        string root = Path.Combine(Application.persistentDataPath, "RunStats_Bot",
+                                   System.DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_13C2");
+        List<CandidateRun> candidateRuns = new List<CandidateRun>();
+        StringBuilder info = new StringBuilder();   // 실행 중에는 일반 로그가 꺼지므로 모아 두었다가 나중에 출력
+        int problems = 0;
+        bool finished = true;       // 사용자가 취소하거나 점검에 실패하면 false
+        bool firstMatched = false;  // B0 20시드가 1차와 일치했는지
+        int startMaxHp = run.combat.player.startMaxHp;   // 씬에 있는 원래 값 그대로 (A76)
+        System.Diagnostics.Stopwatch total = System.Diagnostics.Stopwatch.StartNew();
+
+        Random.State oldRandom = Random.state;
+        LogType oldFilter = Debug.unityLogger.filterLogType;
+        Debug.unityLogger.filterLogType = LogType.Error;   // 실행 중에는 에러만 표시
+        try
+        {
+            foreach (EnemyVersion version in new[] { EnemyVersionB0, EnemyVersionT1, EnemyVersionT2 })
+            {
+                if (!finished)
+                {
+                    break;
+                }
+
+                // 3) 먼저 원래 값으로 되돌린 뒤 이 버전 값만 적용한다 (이전 버전 값이 누적되지 않게. 메모리 값만, 저장하지 않는다)
+                ApplyEnemyStats(enemies, OriginalEnemyStats);
+                ApplyEnemyStats(enemies, version.sets);
+                info.Append("[실험 13-C2] ").Append(version.name).Append(" 적용:");
+                for (int i = 0; i < OriginalEnemyStats.Length; i++)
+                {
+                    EnemyData check = AssetDatabase.LoadAssetAtPath<EnemyData>(OriginalEnemyStats[i].assetPath);   // 다시 읽어 확인
+                    info.Append(i == 0 ? " " : " / ").Append(OriginalEnemyStats[i].label).Append(" HP ").Append(OriginalEnemyStats[i].hp)
+                        .Append(" → ").Append(check.maxHp).Append(", 수치 ").Append(ValuesText(OriginalEnemyStats[i].values))
+                        .Append(" → ").Append(PatternText(check));
+                    if (!StatsEqual(check, version.sets[i]))
+                    {
+                        problems++;
+                        finished = false;
+                        Debug.LogError("[실험 13-C2] " + version.name + " 적용 실패: " + OriginalEnemyStats[i].label + " 다시 읽은 값이 다르다. 실험을 멈춘다.");
+                    }
+                }
+                info.Append('\n');
+                if (!finished)
+                {
+                    break;
+                }
+
+                CandidateRun cr = new CandidateRun();
+                cr.version = version;
+                bool isCheck = version == EnemyVersionB0;
+                cr.seeds = isCheck ? CheckSeeds : RunsPerCondition;
+                cr.routes = MakeCandidateRoutes(Path.Combine(root, isCheck ? "B0_20seeds" : version.name));
+                candidateRuns.Add(cr);
+                System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+
+                // 자동 점검: 경로·성향마다 시드 1을 두 번 플레이해서 똑같은지 (기록하지 않음, 기존 봇과 같은 방식)
+                recorder.recordEnabled = false;
+                foreach (RouteResult item in cr.routes)
+                {
+                    foreach (StyleResult sr in item.styles)
+                    {
+                        string first = PlayRun(run, recorder, sr.style, 1, true, startMaxHp, item.route).trace.ToString();
+                        string second = PlayRun(run, recorder, sr.style, 1, true, startMaxHp, item.route).trace.ToString();
+                        if (first != second)
+                        {
+                            problems++;
+                            finished = false;
+                            Debug.LogError("[실험 13-C2] " + version.name + " " + item.label + " " + StyleName(sr.style)
+                                           + " 자동 점검 실패: 같은 시드인데 결과가 다르다. 실험을 멈춘다.");
+                        }
+                    }
+                }
+                if (!finished)
+                {
+                    break;
+                }
+
+                recorder.recordEnabled = true;
+                foreach (RouteResult item in cr.routes)
+                {
+                    foreach (StyleResult sr in item.styles)
+                    {
+                        finished = finished && PlayCondition(run, recorder, sr.style, false, sr.healFolder, sr.heal, cr.seeds, startMaxHp, item.route);
+                        finished = finished && PlayCondition(run, recorder, sr.style, true, sr.upgradeFolder, sr.upgrade, cr.seeds, startMaxHp, item.route);
+                    }
+                }
+                cr.seconds = watch.Elapsed.TotalSeconds;
+
+                // B0: 1차 측정의 시드 1~20과 판별 결과·최종 HP 비교. 다르면 T1·T2를 실행하지 않는다
+                if (isCheck && finished)
+                {
+                    int compared, different;
+                    CompareWithFirstMeasure(cr, firstRoot, out compared, out different);
+                    string text = "[실험 13-C2] B0 20시드 1차 측정 비교 (" + FirstMeasureFolder + ", 판별 결과·최종 HP): "
+                                  + compared + "판 중 불일치 " + different;
+                    if (different == 0 && compared == 2 * 4 * CheckSeeds)
+                    {
+                        firstMatched = true;
+                        info.Append(text).Append(" → 일치\n");
+                    }
+                    else
+                    {
+                        problems += Mathf.Max(1, different);
+                        finished = false;
+                        Debug.LogError(text + " → 1차와 다르다. T1·T2를 실행하지 않고 멈춘다.");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            // 중간에 멈추거나 예외가 나도 항상 원래 값으로 되돌린다
+            ApplyEnemyStats(enemies, OriginalEnemyStats);
+            recorder.OnDisable();
+            EditorUtility.ClearProgressBar();
+            Debug.unityLogger.filterLogType = oldFilter;
+            Random.state = oldRandom;
+            run.forceLinearMode = false;   // 런타임 전용 값. 씬을 다시 열면 어차피 사라진다
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);   // 저장하지 않고 다시 연다
+        }
+        total.Stop();
+
+        // 요약 로그를 모아 summary.txt로도 저장한다 (콘솔 로그와 같은 글)
+        StringBuilder summary = new StringBuilder();
+        Application.LogCallback collect = (condition, stackTrace, type) =>
+        {
+            summary.Append(type == LogType.Log ? "" : "[" + type + "] ").Append(condition).Append('\n');
+        };
+        Application.logMessageReceived += collect;
+        try
+        {
+            // 4) 복구 검증: 다시 읽은 값이 원래 값과 같은지, 3개 에셋 파일 바이트가 실험 전과 같은지
+            bool valuesRestored = true;
+            bool fileSame = true;
+            StringBuilder restored = new StringBuilder();
+            for (int i = 0; i < OriginalEnemyStats.Length; i++)
+            {
+                EnemyStatSet original = OriginalEnemyStats[i];
+                EnemyData check = AssetDatabase.LoadAssetAtPath<EnemyData>(original.assetPath);
+                valuesRestored = valuesRestored && check != null && StatsEqual(check, original);
+                fileSame = fileSame && BytesEqual(originalBytes[i], File.ReadAllBytes(Path.Combine(projectFolder, original.assetPath)));
+                restored.Append(i == 0 ? "" : " / ").Append(original.label).Append(" HP ")
+                    .Append(check != null ? check.maxHp.ToString() : "null").Append(", 수치 ").Append(check != null ? PatternText(check) : "null");
+            }
+            string verify = "[실험 검증] " + (valuesRestored ? "복구 완료" : "복구 실패") + " (" + restored + ") / "
+                            + (fileSame ? "파일 변경 없음" : "파일이 바뀌었다!");
+            if (valuesRestored && fileSame)
+            {
+                Debug.Log(verify);
+            }
+            else
+            {
+                problems++;
+                Debug.LogError(verify);
+            }
+
+            Debug.Log(info.ToString().TrimEnd('\n'));
+            if (!firstMatched)
+            {
+                Debug.LogError("[실험 13-C2] B0 20시드가 1차 측정과 일치하지 않았거나 확인 전에 멈췄다. T1·T2 결과는 없다.");
+            }
+
+            // 5) 버전별·경로별 요약 (해석·추천은 쓰지 않는다)
+            foreach (CandidateRun cr in candidateRuns)
+            {
+                Debug.Log("[봇 13-C2] ===== " + cr.version.name + " (시드 1~" + cr.seeds + ", 경로당 " + (4 * cr.seeds) + "판) - "
+                          + cr.seconds.ToString("0.0") + "초 =====");
+                PrintCandidateApplied(cr, map, enemies);
+                if (cr.version == EnemyVersionB0)
+                {
+                    continue;   // B0는 1차와 같은지 확인용 (위 비교 결과로 충분)
+                }
+                foreach (RouteResult item in cr.routes)
+                {
+                    problems += PrintCandidateRoute(cr.version.name, item);
+                }
+                PrintEliteCriterion(cr);
+            }
+
+            string ending = "[봇 13-C2] " + (finished ? "완료" : "중단됨 (여기까지의 기록은 저장됨)") + " - 문제 " + problems
+                            + "개, 전체 시간 " + total.Elapsed.TotalSeconds.ToString("0.0") + "초, CSV 위치: " + root;
+            if (problems == 0)
+            {
+                Debug.Log(ending);
+            }
+            else
+            {
+                Debug.LogError(ending);
+            }
+        }
+        finally
+        {
+            Application.logMessageReceived -= collect;
+        }
+
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "summary.txt"), summary.ToString(), new UTF8Encoding(false));
+        Debug.Log("[봇 13-C2] 요약 저장: " + Path.Combine(root, "summary.txt"));
+    }
+
+    // 사전 확인. 1차와 같은 맵(MainRun_Zone1 한 구역), 경로 노드가 있고 전투 노드에 적 조합이 있는지,
+    // 맵에 들어 있는 갑각벌레·분노버섯·주술사가 덮어쓸 에셋과 같은 객체인지 (다르면 덮어쓰기가 전투에 반영되지 않는다)
+    private static bool CheckCandidateMap(MapData map, RunManager run, EnemyData[] enemies)
+    {
+        if (map == null || run.zones == null || run.zones.Count != 1 || run.zones[0] != map)
+        {
+            Debug.LogError("[실험 13-C2] MainRun 씬의 맵이 " + MainRunMapPath + " 한 구역이 아니다. 측정하지 않는다.");
+            return false;
+        }
+        foreach (int[] route in new[] { UpperRoute, LowerRoute })
+        {
+            foreach (int id in route)
+            {
+                MapNode node = map.GetNode(id);
+                if (node == null)
+                {
+                    Debug.LogError("[실험 13-C2] 경로의 노드 " + id + "이(가) 맵에 없다. 측정하지 않는다.");
+                    return false;
+                }
+                if (IsBattleNode(node) && (node.enemies == null || node.enemies.Count == 0))
+                {
+                    Debug.LogError("[실험 13-C2] 전투 노드 " + id + "에 적 조합이 없다. Apply MainRun Encounters (Phase 13)를 먼저 실행하자.");
+                    return false;
+                }
+            }
+        }
+        foreach (MapNode node in map.nodes)
+        {
+            if (node == null || node.enemies == null)
+            {
+                continue;
+            }
+            foreach (EnemyData e in node.enemies)
+            {
+                for (int i = 0; i < enemies.Length; i++)
+                {
+                    if (e != null && e.enemyName == enemies[i].enemyName && e != enemies[i])
+                    {
+                        Debug.LogError("[실험 13-C2] 노드 " + node.id + "의 " + e.enemyName + "이(가) " + OriginalEnemyStats[i].assetPath
+                                       + "와 다른 에셋이다. 덮어쓰기가 반영되지 않으므로 측정하지 않는다.");
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    private static bool IsBattleNode(MapNode node)
+    {
+        return node.type == MapNodeType.Battle || node.type == MapNodeType.Elite || node.type == MapNodeType.Boss;
+    }
+
+    // 위쪽·아래쪽 경로와 성향별 저장 폴더를 만든다 (versionRoot/Upper|Lower/성향/Heal|Upgrade)
+    private static List<RouteResult> MakeCandidateRoutes(string versionRoot)
+    {
+        List<RouteResult> routes = new List<RouteResult>
+        {
+            new RouteResult { name = "Upper", label = "위쪽", route = UpperRoute },
+            new RouteResult { name = "Lower", label = "아래쪽", route = LowerRoute }
+        };
+        foreach (RouteResult item in routes)
+        {
+            foreach (BotStyle style in new[] { BotStyle.Defensive, BotStyle.Aggressive })
+            {
+                StyleResult sr = new StyleResult();
+                sr.style = style;
+                sr.healFolder = Path.Combine(versionRoot, item.name, style.ToString(), "Heal");
+                sr.upgradeFolder = Path.Combine(versionRoot, item.name, style.ToString(), "Upgrade");
+                item.styles.Add(sr);
+            }
+        }
+        return routes;
+    }
+
+    // 적 3종에 값 묶음을 넣는다 (메모리 값만. SetDirty·SaveAssets를 부르지 않으므로 파일은 바뀌지 않는다)
+    // 패턴의 행동 종류·효과·지속시간은 그대로 두고 value만 바꾼다
+    private static void ApplyEnemyStats(EnemyData[] enemies, EnemyStatSet[] sets)
+    {
+        for (int i = 0; i < enemies.Length; i++)
+        {
+            enemies[i].maxHp = sets[i].hp;
+            for (int j = 0; j < sets[i].values.Length; j++)
+            {
+                enemies[i].actionPattern[j].value = sets[i].values[j];
+            }
+        }
+    }
+
+    private static bool StatsEqual(EnemyData data, EnemyStatSet set)
+    {
+        if (data.maxHp != set.hp || data.actionPattern == null || data.actionPattern.Count != set.values.Length)
+        {
+            return false;
+        }
+        for (int j = 0; j < set.values.Length; j++)
+        {
+            if (data.actionPattern[j] == null || data.actionPattern[j].value != set.values[j])
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static string PatternText(EnemyData data)
+    {
+        List<string> values = new List<string>();
+        if (data.actionPattern != null)
+        {
+            foreach (EnemyActionData action in data.actionPattern)
+            {
+                values.Add(action != null ? action.value.ToString() : "null");
+            }
+        }
+        return "[" + string.Join(",", values) + "]";
+    }
+
+    private static string ValuesText(int[] values)
+    {
+        List<string> texts = new List<string>();
+        foreach (int v in values)
+        {
+            texts.Add(v.ToString());
+        }
+        return "[" + string.Join(",", texts) + "]";
+    }
+
+    // B0 결과를 1차 측정의 같은 조건 첫 cr.seeds개 CSV와 시드별로 비교 (RunSummary의 Result·FinalHp)
+    private static void CompareWithFirstMeasure(CandidateRun cr, string firstRoot, out int compared, out int different)
+    {
+        compared = 0;
+        different = 0;
+        foreach (RouteResult item in cr.routes)
+        {
+            foreach (StyleResult sr in item.styles)
+            {
+                string[] conditions = { "Heal", "Upgrade" };
+                string[] folders = { sr.healFolder, sr.upgradeFolder };
+                for (int c = 0; c < 2; c++)
+                {
+                    string firstFolder = Path.Combine(firstRoot, item.name, sr.style.ToString(), conditions[c]);
+                    List<string> mine = ReadRunSummaries(folders[c], cr.seeds);
+                    List<string> first = ReadRunSummaries(firstFolder, cr.seeds);
+                    for (int s = 0; s < cr.seeds; s++)
+                    {
+                        compared++;
+                        string a = s < mine.Count ? mine[s] : "없음";
+                        string b = s < first.Count ? first[s] : "없음";
+                        if (a != b)
+                        {
+                            different++;
+                            Debug.LogError("[실험 13-C2] B0 " + item.label + " " + StyleName(sr.style) + " " + conditions[c] + " 시드 " + (s + 1)
+                                           + ": 이번 " + a + " / 1차 " + b);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 폴더의 CSV를 이름 순(= 시드 순)으로 앞에서 count개 읽어 "Result/FinalHp" 글을 돌려준다
+    private static List<string> ReadRunSummaries(string folder, int count)
+    {
+        List<string> list = new List<string>();
+        if (!Directory.Exists(folder))
+        {
+            return list;
+        }
+        List<string> files = new List<string>(Directory.GetFiles(folder, "*.csv"));
+        files.Sort(System.StringComparer.Ordinal);
+        for (int i = 0; i < Mathf.Min(count, files.Count); i++)
+        {
+            string text = "RunSummary 없음";
+            foreach (string line in File.ReadAllLines(files[i]))
+            {
+                string[] cells = line.Split(',');
+                if (cells[0] == "RunSummary" && cells.Length > 4)
+                {
+                    text = cells[2] + "/HP " + cells[4];
+                    break;
+                }
+            }
+            list.Add(text);
+        }
+        return list;
+    }
+
+    // 한 폴더의 CSV Battle 줄을 전투 1·2·3별로 모은다
+    private static BattleStats[] ReadBattleStats(string folder)
+    {
+        BattleStats[] stats = { new BattleStats(), new BattleStats(), new BattleStats() };
+        if (!Directory.Exists(folder))
+        {
+            return stats;
+        }
+        foreach (string path in Directory.GetFiles(folder, "*.csv"))
+        {
+            foreach (string line in File.ReadAllLines(path))
+            {
+                string[] cells = line.Split(',');
+                int number, turnCount, startHp, endHp;
+                if (cells[0] != "Battle" || cells.Length < 16 || !int.TryParse(cells[2], out number) || number < 1 || number > 3
+                    || !int.TryParse(cells[5], out turnCount) || !int.TryParse(cells[6], out startHp) || !int.TryParse(cells[7], out endHp))
+                {
+                    continue;
+                }
+                BattleStats b = stats[number - 1];
+                int loss = startHp - endHp;   // 이 전투에서 잃은 HP
+                b.played++;
+                b.turns += turnCount;
+                b.lossAll += loss;
+                b.enemies.Add(cells[3]);
+                string result = cells[cells.Length - 1];
+                if (result == "Defeat")
+                {
+                    b.defeats++;
+                }
+                else if (result == "Victory")
+                {
+                    b.wins++;
+                    b.lossWins += loss;
+                    int dealt;
+                    if (int.TryParse(cells[13], out dealt))
+                    {
+                        b.dealtMin = Mathf.Min(b.dealtMin, dealt);
+                        b.dealtMax = Mathf.Max(b.dealtMax, dealt);
+                    }
+                }
+            }
+        }
+        return stats;
+    }
+
+    // 한 폴더의 RunSummary 최종 HP 중앙값 (전체 판 / 클리어한 판)
+    private static string FinalHpMedianText(string folder)
+    {
+        List<int> all = new List<int>();
+        List<int> cleared = new List<int>();
+        if (Directory.Exists(folder))
+        {
+            foreach (string path in Directory.GetFiles(folder, "*.csv"))
+            {
+                foreach (string line in File.ReadAllLines(path))
+                {
+                    string[] cells = line.Split(',');
+                    int hp;
+                    if (cells[0] == "RunSummary" && cells.Length > 4 && int.TryParse(cells[4], out hp))
+                    {
+                        all.Add(hp);
+                        if (cells[2] == "Cleared")
+                        {
+                            cleared.Add(hp);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return "최종 HP 중앙값 전체 " + Median(all) + " (" + all.Count + "판) / 클리어한 판 " + Median(cleared) + " (" + cleared.Count + "판)";
+    }
+
+    private static string Median(List<int> values)
+    {
+        if (values.Count == 0)
+        {
+            return "N/A";
+        }
+        values.Sort();
+        int mid = values.Count / 2;
+        float median = values.Count % 2 == 1 ? values[mid] : (values[mid - 1] + values[mid]) / 2f;
+        return median.ToString("0.0");
+    }
+
+    // 적용 확인: 경로별·전투별 CSV의 적 이름과 이긴 전투 DealtHp 범위, 그 버전 값으로 계산한 적 최대 HP 합
+    private static void PrintCandidateApplied(CandidateRun cr, MapData map, EnemyData[] enemies)
+    {
+        foreach (RouteResult item in cr.routes)
+        {
+            BattleStats[] merged = { new BattleStats(), new BattleStats(), new BattleStats() };
+            foreach (StyleResult sr in item.styles)
+            {
+                foreach (string folder in new[] { sr.healFolder, sr.upgradeFolder })
+                {
+                    BattleStats[] one = ReadBattleStats(folder);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        merged[i].wins += one[i].wins;
+                        merged[i].dealtMin = Mathf.Min(merged[i].dealtMin, one[i].dealtMin);
+                        merged[i].dealtMax = Mathf.Max(merged[i].dealtMax, one[i].dealtMax);
+                        merged[i].enemies.UnionWith(one[i].enemies);
+                    }
+                }
+            }
+
+            // 경로의 전투 노드 순서 = 전투 번호 1·2·3
+            List<MapNode> battleNodes = new List<MapNode>();
+            foreach (int id in item.route)
+            {
+                MapNode node = map != null ? map.GetNode(id) : null;
+                if (node != null && IsBattleNode(node))
+                {
+                    battleNodes.Add(node);
+                }
+            }
+
+            StringBuilder text = new StringBuilder();
+            text.Append("[실험 13-C2] ").Append(cr.version.name).Append(' ').Append(item.label).Append(" 적용 확인 (CSV):");
+            for (int i = 0; i < 3; i++)
+            {
+                int hpSum = -1;
+                if (i < battleNodes.Count)
+                {
+                    hpSum = 0;
+                    foreach (EnemyData e in battleNodes[i].enemies)
+                    {
+                        int hp = e != null ? e.maxHp : 0;   // 슬라임 등은 에셋 값 그대로
+                        for (int k = 0; k < enemies.Length; k++)
+                        {
+                            if (e == enemies[k])
+                            {
+                                hp = cr.version.sets[k].hp;   // 덮어쓴 3종은 그 버전 값
+                            }
+                        }
+                        hpSum += hp;
+                    }
+                }
+                text.Append("\n  전투 ").Append(i + 1).Append(" [").Append(string.Join(", ", merged[i].enemies)).Append("] 적 최대 HP 합 ")
+                    .Append(hpSum >= 0 ? hpSum.ToString() : "N/A").Append(" / 이긴 전투 ").Append(merged[i].wins).Append("판 DealtHp ")
+                    .Append(merged[i].wins > 0 && merged[i].dealtMin != int.MaxValue ? merged[i].dealtMin + "~" + merged[i].dealtMax : "N/A");
+            }
+            Debug.Log(text.ToString());
+        }
+    }
+
+    // 버전 하나의 경로 하나 요약 (경로끼리 합치지 않고 따로 판정). 문제 수를 돌려준다
+    private static int PrintCandidateRoute(string versionName, RouteResult item)
+    {
+        string tag = "[봇 13-C2] " + versionName + " " + item.label;
+        Debug.Log("[봇 13-C2] ===== " + versionName + " " + item.label + " 경로 (" + item.name + ": " + string.Join(" → ", item.route) + ") =====");
+        int problems = 0;
+        StyleResult defensive = null, aggressive = null;
+        List<string> turnLines = new List<string>();
+        bool turnFail = false, turnUnresolved = false;
+        foreach (StyleResult sr in item.styles)
+        {
+            string label = versionName + " " + item.label + " " + StyleName(sr.style);
+            float[] baseTurns = sr.style == BotStyle.Defensive ? DefensiveBaseTurns : AggressiveBaseTurns;
+            string[] names = { "회복만", "강화만" };
+            List<RunResult>[] lists = { sr.heal, sr.upgrade };
+            string[] folders = { sr.healFolder, sr.upgradeFolder };
+            for (int c = 0; c < 2; c++)
+            {
+                problems += PrintCondition(label + " " + names[c], lists[c], folders[c]);
+                Debug.Log("[봇 13-C2] " + label + " " + names[c] + " " + FinalHpMedianText(folders[c]));
+
+                BattleStats[] stats = ReadBattleStats(folders[c]);
+                StringBuilder text = new StringBuilder();
+                text.Append("[봇 13-C2] ").Append(label).Append(' ').Append(names[c]).Append(" 전투별:");
+                StringBuilder turnLine = new StringBuilder();
+                turnLine.Append(StyleName(sr.style)).Append(' ').Append(names[c]).Append(':');
+                for (int i = 0; i < 3; i++)
+                {
+                    BattleStats b = stats[i];
+                    text.Append("\n  전투 ").Append(i + 1).Append(" [").Append(string.Join(", ", b.enemies)).Append("] 치른 판 ").Append(b.played)
+                        .Append(" / 패배 ").Append(b.defeats).Append(" / 평균 턴 ").Append(Average(b.turns, b.played))
+                        .Append(" (A76 기준 ").Append(baseTurns[i].ToString("0.0"));
+                    string verdict;
+                    if (b.played > 0)
+                    {
+                        float avg = (float)b.turns / b.played;
+                        float diff = avg - baseTurns[i];
+                        text.Append(", 차이 ").Append(diff >= 0 ? "+" : "").Append(diff.ToString("0.0"));
+                        if (avg <= baseTurns[i])
+                        {
+                            verdict = "통과";
+                        }
+                        else if (sr.style == BotStyle.Defensive && i == 0)
+                        {
+                            verdict = "미해결 (13-D 확인 예정)";   // Docs/46 3장: 시작 전투 수비형 턴 증가는 통과로 처리하지 않는다
+                            turnUnresolved = true;
+                        }
+                        else
+                        {
+                            verdict = "미통과";
+                            turnFail = true;
+                        }
+                    }
+                    else
+                    {
+                        verdict = "N/A";
+                    }
+                    text.Append(") / 평균 HP 손실 이긴 전투 ").Append(Average(b.lossWins, b.wins)).Append(" / 전체 ").Append(Average(b.lossAll, b.played));
+                    turnLine.Append(" 전투").Append(i + 1).Append(' ').Append(Average(b.turns, b.played)).Append('/')
+                        .Append(baseTurns[i].ToString("0.0")).Append(' ').Append(verdict).Append(i < 2 ? "," : "");
+                }
+                Debug.Log(text.ToString());
+                turnLines.Add(turnLine.ToString());
+            }
+            problems += PrintPairs(label, sr.heal, sr.upgrade);
+            if (sr.style == BotStyle.Defensive) defensive = sr;
+            else aggressive = sr;
+        }
+
+        // Docs/46 5장 기준 ①~④ (참고용 판정. 해석·조정은 채팅 분석)
+        if (defensive != null && aggressive != null)
+        {
+            float aggHeal = ClearRate(aggressive.heal);
+            float defHeal = ClearRate(defensive.heal);
+            float defUpgrade = ClearRate(defensive.upgrade);
+            Debug.Log(tag + " 기준① 공격형 회복만 클리어율 " + aggHeal.ToString("0.0") + "% (≥ 75%) → " + PassText(aggHeal >= 75f));
+            Debug.Log(tag + " 기준② 수비형 회복만 클리어율 " + defHeal.ToString("0.0") + "% (≤ 95%) → " + PassText(defHeal <= 95f));
+            Debug.Log(tag + " 기준③ 수비형 회복만/강화만 차이 " + Mathf.Abs(defHeal - defUpgrade).ToString("0.0")
+                      + "%p (회복 " + defHeal.ToString("0.0") + "% / 강화 " + defUpgrade.ToString("0.0") + "%, ≤ 20%p) → "
+                      + PassText(Mathf.Abs(defHeal - defUpgrade) <= 20f));
+            string overall = turnFail ? "미통과 (참고용)" : (turnUnresolved ? "미해결 항목 있음 (통과로 처리하지 않음, 참고용)" : "통과 (참고용)");
+            Debug.Log(tag + " 기준④ 전투 구간별 평균 턴 ≤ A76 기준 (평균/기준) → " + overall + "\n  " + string.Join("\n  ", turnLines));
+        }
+        return problems;
+    }
+
+    // 기준 ⑤: 같은 성향·휴식 조건마다 "아래쪽 전투 2(엘리트) 평균 손실 > 위쪽 전투 2(일반) 평균 손실" (판정은 전체 전투 평균)
+    private static void PrintEliteCriterion(CandidateRun cr)
+    {
+        RouteResult upper = cr.routes[0];
+        RouteResult lower = cr.routes[1];
+        StringBuilder text = new StringBuilder();
+        text.Append("[봇 13-C2] ").Append(cr.version.name).Append(" 기준⑤ 아래쪽 전투 2(엘리트) 평균 손실 > 위쪽 전투 2(일반) 평균 손실 (조건별, 판정은 전체 전투 평균):");
+        for (int s = 0; s < Mathf.Min(upper.styles.Count, lower.styles.Count); s++)
+        {
+            string[] names = { "회복", "강화" };
+            string[] upperFolders = { upper.styles[s].healFolder, upper.styles[s].upgradeFolder };
+            string[] lowerFolders = { lower.styles[s].healFolder, lower.styles[s].upgradeFolder };
+            for (int c = 0; c < 2; c++)
+            {
+                BattleStats u = ReadBattleStats(upperFolders[c])[1];
+                BattleStats l = ReadBattleStats(lowerFolders[c])[1];
+                bool pass = u.played > 0 && l.played > 0 && (float)l.lossAll / l.played > (float)u.lossAll / u.played;
+                text.Append("\n  ").Append(StyleName(upper.styles[s].style)).Append(' ').Append(names[c]).Append(": 아래쪽 ")
+                    .Append(Average(l.lossAll, l.played)).Append(" (이긴 전투 ").Append(Average(l.lossWins, l.wins)).Append(") vs 위쪽 ")
+                    .Append(Average(u.lossAll, u.played)).Append(" (이긴 전투 ").Append(Average(u.lossWins, u.wins)).Append(") → ")
+                    .Append(PassText(pass));
+            }
+        }
+        Debug.Log(text.ToString());
+    }
+
+    // ---------------------------------------------------------------
     // 런 1판
     // ---------------------------------------------------------------
 
