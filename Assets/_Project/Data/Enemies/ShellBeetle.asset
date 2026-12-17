@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: ShellBeetle
   m_EditorClassIdentifier: Assembly-CSharp::EnemyData
   enemyName: "\uAC11\uAC01\uBC8C\uB808"
-  maxHp: 34
+  maxHp: 37
   portrait: {fileID: 0}
   actionPattern:
   - type: 1
@@ -21,7 +21,7 @@ MonoBehaviour:
     statusEffect: 0
     duration: 0
   - type: 0
-    value: 6
+    value: 9
     statusEffect: 0
     duration: 0
   - type: 1
@@ -29,6 +29,6 @@ MonoBehaviour:
     statusEffect: 0
     duration: 0
   - type: 0
-    value: 12
+    value: 16
     statusEffect: 0
     duration: 0

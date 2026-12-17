@@ -10,7 +10,9 @@ using UnityEngine;
 /// T1b 사람 플레이 테스트 메뉴 (에디터 전용, Phase 13-D / Docs/50): Tools > Math Roguelike > Playtest T1b (MainRun)
 ///
 /// Play 버튼 대신 이 메뉴로 시작하면, Play 중에만 갑각벌레·분노버섯·주술사에 T1b 수치를 적용한다.
-///  - T1b 값과 원래 값은 AutoPlayMenu(봇 측정)의 EnemyVersionT1b / OriginalEnemyStats를 그대로 쓴다 (값은 한 곳에만 있다)
+///  - Phase 13-D 마무리(Docs/53) 이후 정식 에셋 값이 T1b다. 시작 전 정식 값 = T1b인지 확인하고,
+///    T1b 적용은 같은 값을 다시 넣는 것이 된다 (에셋 값은 실제로 바뀌지 않는다). 이 메뉴는 기록 폴더 분리용으로 계속 쓴다
+///  - T1b 값은 AutoPlayMenu(봇 측정)의 EnemyVersionT1b를 그대로 쓴다 (값은 한 곳에만 있다)
 ///  - 적 에셋의 메모리 값만 바꾸고 저장(SetDirty·SaveAssets)하지 않는다
 ///  - 최대 HP 76, 휴식 회복 30%, 곱셈 증폭 2 / 4 / ×4 는 확인만 하고 바꾸지 않는다
 ///  - 기록 폴더 RunStats_Playtest/T1b, 기록 모드 Test (정식 RunStats·A76·봇 폴더와 분리)
@@ -82,7 +84,7 @@ public static class PlaytestT1bMenu
             return;
         }
 
-        // 1) 적 3종이 정식 원래 값(Docs/43)인지 확인. 다르면 이전 실험 값이 남아 있을 수 있으므로 멈춘다
+        // 1) 적 3종이 정식 값(T1b, Docs/53)인지 확인. 다르면 이전 실험 값이 남아 있거나 적용 전이므로 멈춘다
         EnemyData[] enemies = LoadEnemies();
         if (enemies == null)
         {
@@ -90,12 +92,12 @@ public static class PlaytestT1bMenu
         }
         for (int i = 0; i < enemies.Length; i++)
         {
-            AutoPlayMenu.EnemyStatSet original = AutoPlayMenu.OriginalEnemyStats[i];
-            if (!AutoPlayMenu.StatsEqual(enemies[i], original))
+            AutoPlayMenu.EnemyStatSet official = AutoPlayMenu.EnemyVersionT1b.sets[i];
+            if (!AutoPlayMenu.StatsEqual(enemies[i], official))
             {
-                Debug.LogError(LogPrefix + original.label + " 값이 원래 값(HP " + original.hp + ", 수치 " + AutoPlayMenu.ValuesText(original.values)
+                Debug.LogError(LogPrefix + official.label + " 값이 정식 T1b 값(HP " + official.hp + ", 수치 " + AutoPlayMenu.ValuesText(official.values)
                                + ")과 다르다 (지금: HP " + enemies[i].maxHp + ", 수치 " + AutoPlayMenu.PatternText(enemies[i])
-                               + "). 이전 실험 값이 남아 있을 수 있음. 시작하지 않는다.");
+                               + "). 이전 실험 값이 남아 있거나 Apply T1b Enemy Stats 전일 수 있음. 시작하지 않는다.");
                 return;
             }
         }
@@ -227,7 +229,7 @@ public static class PlaytestT1bMenu
         }
     }
 
-    /// <summary>적 3종을 기록해 둔 원래 값으로 되돌린다 (메모리 값). 기록이 없으면 OriginalEnemyStats</summary>
+    /// <summary>적 3종을 기록해 둔 원래 값으로 되돌린다 (메모리 값). 기록이 없으면 정식 값(T1b)</summary>
     private static void RestoreEnemies()
     {
         EnemyData[] enemies = LoadEnemies();
@@ -318,10 +320,10 @@ public static class PlaytestT1bMenu
         return enemies;
     }
 
-    /// <summary>SessionState에 기록한 원래 값을 되살린다. 기록이 없거나 읽을 수 없으면 OriginalEnemyStats(Docs/43) 값</summary>
+    /// <summary>SessionState에 기록한 원래 값을 되살린다. 기록이 없거나 읽을 수 없으면 정식 값(T1b, Docs/53)</summary>
     private static AutoPlayMenu.EnemyStatSet[] SavedOriginals()
     {
-        AutoPlayMenu.EnemyStatSet[] defaults = AutoPlayMenu.OriginalEnemyStats;
+        AutoPlayMenu.EnemyStatSet[] defaults = AutoPlayMenu.EnemyVersionT1b.sets;   // 13-B 값으로 되돌리지 않도록 정식 값을 기본으로
         AutoPlayMenu.EnemyStatSet[] result = new AutoPlayMenu.EnemyStatSet[defaults.Length];
         for (int i = 0; i < defaults.Length; i++)
         {

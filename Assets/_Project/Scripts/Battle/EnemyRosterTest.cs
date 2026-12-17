@@ -10,6 +10,7 @@ using UnityEditor;
 ///
 /// 전제: 메뉴 Tools > Math Roguelike > Setup Standard Enemy Data 를 먼저 실행해 Data/Enemies에 에셋 3개가 있어야 한다.
 ///       CombatManager의 Enemies 리스트에 슬라임 2마리 (패턴: 공격 7 → 방어 5 → 공격 10)
+/// 값: Phase 13-D 마무리(Docs/53)에서 정식 에셋에 적용한 T1b 수치 기준 (13-B 시작값은 Docs/43)
 /// 방법: 정식 에셋을 에디터에서 읽어(AssetDatabase) 값을 확인하고, 씬의 적 2칸에 SetEncounter로 연결해 실제 전투를 돌린다.
 ///       적이 3마리 필요한 "다른 아군으로 재선택"은 임시 적 오브젝트로 따로 확인하고 지운다. (EnemyBuffTest와 같은 방식)
 ///       정식 에셋 값은 읽기만 한다. 끝나면 적 구성을 원래대로 되돌리고 임시 카드·데이터·오브젝트를 지운다.
@@ -104,21 +105,21 @@ public class EnemyRosterTest : MonoBehaviour
         Debug.Log("===== Phase 13-B 신규 적 3종 자동 테스트 끝: PASS " + passCount + " / FAIL " + failCount + " =====");
     }
 
-    // ===== A. 에셋 값 (Docs/43 시작값) =====
+    // ===== A. 에셋 값 (T1b 정식값, Docs/53) =====
     private void TestAssetValues()
     {
         Debug.Log("--- A. 에셋 값 ---");
-        CheckEnemyAsset("A 갑각벌레", beetle, "갑각벌레", 34, new string[]
+        CheckEnemyAsset("A 갑각벌레", beetle, "갑각벌레", 37, new string[]
         {
-            "Defend|14|None|0", "Attack|6|None|0", "Defend|14|None|0", "Attack|12|None|0"
+            "Defend|14|None|0", "Attack|9|None|0", "Defend|14|None|0", "Attack|16|None|0"
         });
-        CheckEnemyAsset("A 분노버섯", mushroom, "분노버섯", 28, new string[]
+        CheckEnemyAsset("A 분노버섯", mushroom, "분노버섯", 34, new string[]
         {
-            "Attack|5|None|0", "SelfBuff|3|AttackUp|3", "Attack|5|None|0", "Attack|5|None|0"
+            "Attack|8|None|0", "SelfBuff|3|AttackUp|3", "Attack|8|None|0", "Attack|8|None|0"
         });
-        CheckEnemyAsset("A 주술사", shaman, "주술사", 26, new string[]
+        CheckEnemyAsset("A 주술사", shaman, "주술사", 30, new string[]
         {
-            "AllyBuff|2|AttackUp|2", "Attack|4|None|0", "AllyHeal|6|None|0"
+            "AllyBuff|3|AttackUp|2", "Attack|7|None|0", "AllyHeal|6|None|0"
         });
         CheckText("A Test_Shaman 그대로 (HP|행동 수, 정식 주술사와 별개)",
                   testShaman != null ? testShaman.maxHp + "|" + testShaman.actionPattern.Count + "|" + (testShaman != shaman) : "없음",
@@ -153,19 +154,19 @@ public class EnemyRosterTest : MonoBehaviour
         // 방어도는 다음 플레이어 턴 동안 유지된다 → 약공 3은 방어도에 막힌다
         combat.SelectEnemy(0);
         PlayFromHand(hit3);
-        CheckText("B4 플레이어 턴: 방어도 유지 (체력|방어도)", b.combatant.currentHp + "|" + b.combatant.block, "34|11");
-        CheckText("B5 예고", b.nextActionPreview, "공격 6");
-        Check("B6 예고 수치", b.GetFinalValue(b.NextAction), 6);
+        CheckText("B4 플레이어 턴: 방어도 유지 (체력|방어도)", b.combatant.currentHp + "|" + b.combatant.block, "37|11");
+        CheckText("B5 예고", b.nextActionPreview, "공격 9");
+        Check("B6 예고 수치", b.GetFinalValue(b.NextAction), 9);
         dmg = EndTurn();
-        Check("B7 공격 6 적용", dmg, 6);
+        Check("B7 공격 9 적용", dmg, 9);
         Check("B8 다음 행동 직전 방어도 사라짐", b.combatant.block, 0);
 
         CheckText("B9 예고", b.nextActionPreview, "방어 14");
         EndTurn();
         Check("B10 방어 14 다시 적용", b.combatant.block, 14);
-        CheckText("B11 예고", b.nextActionPreview, "공격 12");
+        CheckText("B11 예고", b.nextActionPreview, "공격 16");
         dmg = EndTurn();
-        CheckText("B12 공격 12 적용 (피해|방어도)", dmg + "|" + b.combatant.block, "12|0");
+        CheckText("B12 공격 16 적용 (피해|방어도)", dmg + "|" + b.combatant.block, "16|0");
 
         // 두 번째 주기 (4턴 순환)
         List<string> results = new List<string>();
@@ -174,7 +175,7 @@ public class EnemyRosterTest : MonoBehaviour
             int d = EndTurn();
             results.Add(d + "/" + b.combatant.block);
         }
-        CheckText("B13 4턴 주기 순환 (피해/방어도, 행동 번호)", string.Join(",", results) + "|" + b.turnIndex, "0/14,6/0,0/14,12/0|8");
+        CheckText("B13 4턴 주기 순환 (피해/방어도, 행동 번호)", string.Join(",", results) + "|" + b.turnIndex, "0/14,9/0,0/14,16/0|8");
     }
 
     // ===== C. 분노버섯 단독 =====
@@ -185,33 +186,33 @@ public class EnemyRosterTest : MonoBehaviour
         EnemyController m = enemyA;
         List<string> sequence = new List<string>();   // 턴마다 "피해" 또는 "강화"
 
-        CheckText("C1 첫 예고", m.nextActionPreview, "공격 5");
+        CheckText("C1 첫 예고", m.nextActionPreview, "공격 8");
         int dmg = EndTurnRecord(m, sequence);
-        Check("C2 공격 5 적용", dmg, 5);
+        Check("C2 공격 8 적용", dmg, 8);
 
         CheckText("C3 예고", m.nextActionPreview, "자기 강화: 공격력 +3 (3턴)");
         dmg = EndTurnRecord(m, sequence);
         Check("C4 강화 턴 피해 0", dmg, 0);
         CheckText("C5 자기 강화 적용 (수치|남은 턴)", Amount(m.combatant) + "|" + Turns(m.combatant), "3|3");
 
-        CheckText("C6 강화 뒤 예고", m.nextActionPreview, "공격 8 (기본 5, 공격력 증가 +3)");
-        Check("C7 예고 수치", m.GetFinalValue(m.NextAction), 8);
+        CheckText("C6 강화 뒤 예고", m.nextActionPreview, "공격 11 (기본 8, 공격력 증가 +3)");
+        Check("C7 예고 수치", m.GetFinalValue(m.NextAction), 11);
         dmg = EndTurnRecord(m, sequence);
-        CheckText("C8 공격 8 적용 (피해|남은 턴)", dmg + "|" + Turns(m.combatant), "8|2");
+        CheckText("C8 공격 11 적용 (피해|남은 턴)", dmg + "|" + Turns(m.combatant), "11|2");
 
         dmg = EndTurnRecord(m, sequence);
-        Check("C9 공격 8 (남은 1턴)", dmg, 8);
+        Check("C9 공격 11 (남은 1턴)", dmg, 11);
         dmg = EndTurnRecord(m, sequence);
-        Check("C10 공격 8 (패턴 처음 행동, 마지막 강화 턴)", dmg, 8);
+        Check("C10 공격 11 (패턴 처음 행동, 마지막 강화 턴)", dmg, 11);
         CheckText("C11 강화 만료 (수치|남은 턴)", Amount(m.combatant) + "|" + Turns(m.combatant), "0|0");
         CheckText("C12 예고 (다시 강화)", m.nextActionPreview, "자기 강화: 공격력 +3 (3턴)");
         EndTurnRecord(m, sequence);
         CheckText("C13 재적용: 수치 +3 그대로, 3턴", Amount(m.combatant) + "|" + Turns(m.combatant), "3|3");
         dmg = EndTurnRecord(m, sequence);
-        Check("C14 공격 8", dmg, 8);
+        Check("C14 공격 11", dmg, 11);
         dmg = EndTurnRecord(m, sequence);
-        Check("C15 공격 8", dmg, 8);
-        CheckText("C16 공격 순서", string.Join(",", sequence), "5,강화,8,8,8,강화,8,8");
+        Check("C15 공격 11", dmg, 11);
+        CheckText("C16 공격 순서", string.Join(",", sequence), "8,강화,11,11,11,강화,11,11");
         Check("C17 4턴 주기 (행동 번호)", m.turnIndex, 8);
 
         // 강제 재적용: 효과가 남아 있는 상태에서 강화 행동을 한 번 더 → 중첩 없이 지속시간만 갱신
@@ -230,26 +231,26 @@ public class EnemyRosterTest : MonoBehaviour
         EnemyController sl = enemyA;
         EnemyController s = enemyB;
 
-        CheckText("D1 아군 강화 예고 (대상 = 자신 제외 가장 왼쪽)", s.nextActionPreview, "아군 강화: 1번 슬라임 공격력 +2 (2턴)");
+        CheckText("D1 아군 강화 예고 (대상 = 자신 제외 가장 왼쪽)", s.nextActionPreview, "아군 강화: 1번 슬라임 공격력 +3 (2턴)");
         int dmg = EndTurn();   // 슬라임 공격 7 → 주술사 아군 강화
         Check("D2 피해 = 슬라임 7만", dmg, 7);
-        CheckText("D3 슬라임 공격력 +2 (2턴) (예고와 같음)", Amount(sl.combatant) + "|" + Turns(sl.combatant), "2|2");
+        CheckText("D3 슬라임 공격력 +3 (2턴) (예고와 같음)", Amount(sl.combatant) + "|" + Turns(sl.combatant), "3|2");
         CheckBool("D4 주술사 자신에게는 걸리지 않음", Amount(s.combatant) == 0, true);
 
-        CheckText("D5 예고", s.nextActionPreview, "공격 4");
-        Check("D6 예고 수치", s.GetFinalValue(s.NextAction), 4);
-        dmg = EndTurn();   // 슬라임 방어 5 → 주술사 공격 4
-        Check("D7 공격 4 적용", dmg, 4);
-        CheckText("D8 강화 유지 (남은 1턴)", Amount(sl.combatant) + "|" + Turns(sl.combatant), "2|1");
+        CheckText("D5 예고", s.nextActionPreview, "공격 7");
+        Check("D6 예고 수치", s.GetFinalValue(s.NextAction), 7);
+        dmg = EndTurn();   // 슬라임 방어 5 → 주술사 공격 7
+        Check("D7 공격 7 적용", dmg, 7);
+        CheckText("D8 강화 유지 (남은 1턴)", Amount(sl.combatant) + "|" + Turns(sl.combatant), "3|1");
 
-        CheckText("D9 강화된 슬라임 예고", sl.nextActionPreview, "공격 12 (기본 10, 공격력 증가 +2)");
+        CheckText("D9 강화된 슬라임 예고", sl.nextActionPreview, "공격 13 (기본 10, 공격력 증가 +3)");
         CheckText("D10 체력 가득한 아군만 → 회복 예고 없음", s.nextActionPreview, EnemyController.NoTargetPreview);
         int slimeHp = sl.combatant.currentHp;
-        dmg = EndTurn();   // 슬라임 공격 12 → 회복 생략
-        Check("D11 강화된 공격 12 적용", dmg, 12);
+        dmg = EndTurn();   // 슬라임 공격 13 → 회복 생략
+        Check("D11 강화된 공격 13 적용", dmg, 13);
         CheckText("D12 강화 만료 (2턴 유지 후)", Amount(sl.combatant) + "|" + Turns(sl.combatant), "0|0");
         CheckText("D13 회복 생략·패턴 진행 (행동 번호|슬라임 체력)", s.turnIndex + "|" + sl.combatant.currentHp, "3|" + slimeHp);
-        CheckText("D14 다음 예고 = 처음 행동", s.nextActionPreview, "아군 강화: 1번 슬라임 공격력 +2 (2턴)");
+        CheckText("D14 다음 예고 = 처음 행동", s.nextActionPreview, "아군 강화: 1번 슬라임 공격력 +3 (2턴)");
 
         // 회복: 시작 위치 2 (아군 회복)
         StartEncounter(Enemies(slime, shaman), Ints(0, 2));
@@ -280,9 +281,9 @@ public class EnemyRosterTest : MonoBehaviour
         CheckText("E1 아군 강화 예고 → 대상 없음", s.nextActionPreview, EnemyController.NoTargetPreview);
         int dmg = EndTurn();
         CheckText("E2 강화 생략·패턴 진행 (행동 번호|자신 강화|피해)", s.turnIndex + "|" + Amount(s.combatant) + "|" + dmg, "1|0|0");
-        CheckText("E3 예고", s.nextActionPreview, "공격 4");
+        CheckText("E3 예고", s.nextActionPreview, "공격 7");
         dmg = EndTurn();
-        Check("E4 공격 4 적용", dmg, 4);
+        Check("E4 공격 7 적용", dmg, 7);
         combat.SelectEnemy(0);
         PlayFromHand(hit3);   // 자신이 다쳐도 자신은 회복 대상이 아니다
         CheckText("E5 아군 회복 예고 → 대상 없음", s.nextActionPreview, EnemyController.NoTargetPreview);
@@ -298,7 +299,7 @@ public class EnemyRosterTest : MonoBehaviour
         // 씬 2칸: 예고한 대상이 쓰러지면 다른 아군이 없으므로 생략
         StartEncounter(Enemies(slime, shaman), Ints(0, 0));
         EnemyController s = enemyB;
-        CheckText("F1 강화 예고 (슬라임)", s.nextActionPreview, "아군 강화: 1번 슬라임 공격력 +2 (2턴)");
+        CheckText("F1 강화 예고 (슬라임)", s.nextActionPreview, "아군 강화: 1번 슬라임 공격력 +3 (2턴)");
         combat.SelectEnemy(0);
         PlayFromHand(killer);
         CheckText("F2 대상 처치 뒤 예고 → 대상 없음", s.nextActionPreview, EnemyController.NoTargetPreview);
@@ -325,11 +326,11 @@ public class EnemyRosterTest : MonoBehaviour
         dummyPlayer.Init(70);
 
         ts.RefreshPreview();
-        CheckText("F8 강화 예고 (A)", ts.nextActionPreview, "아군 강화: A 공격력 +2 (2턴)");
+        CheckText("F8 강화 예고 (A)", ts.nextActionPreview, "아군 강화: A 공격력 +3 (2턴)");
         a.combatant.currentHp = 0;
         ts.ExecuteAction(dummyPlayer);
         CheckText("F9 A 사망 → B에게 강화 (B 수치|B 턴|A 수치)",
-                  Amount(bb.combatant) + "|" + Turns(bb.combatant) + "|" + Amount(a.combatant), "2|2|0");
+                  Amount(bb.combatant) + "|" + Turns(bb.combatant) + "|" + Amount(a.combatant), "3|2|0");
         Check("F10 패턴 진행", ts.turnIndex, 1);
 
         ts.turnIndex = 2;   // 아군 회복 행동 (테스트 전용)
@@ -402,7 +403,7 @@ public class EnemyRosterTest : MonoBehaviour
             }
         }
         CheckText("I1 슬라임 예고 순서", string.Join(",", previews), "공격 7,방어 5,공격 10,공격 7,방어 5,공격 10");
-        CheckText("I2 턴별 피해 (갑각벌레 + 슬라임)", string.Join(",", damages), "7,6,10,19,0,16");
+        CheckText("I2 턴별 피해 (갑각벌레 + 슬라임)", string.Join(",", damages), "7,9,10,23,0,19");
         CheckText("I3 슬라임 방어 5 적용 (방어도|행동 번호)", slimeBlockAfterDefend + "|" + sl.turnIndex, "5|6");
     }
 

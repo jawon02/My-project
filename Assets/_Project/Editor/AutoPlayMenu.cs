@@ -1011,6 +1011,8 @@ public static class AutoPlayMenu
     }
 
     // 원래 값 (Docs/43). 실험 전 에셋 값이 이것과 다르면 이전 실험 값이 남은 것으로 보고 멈춘다
+    // Phase 13-D (Docs/53) 이후 정식 에셋은 T1b다. 이 값은 13-B 실험 기준 기록용으로 남겨 두며,
+    // 이 값을 전제로 하는 실험 메뉴(2차 T1/T2, 3차 T1a/T1b, 13-D 강화 대상 고정)는 시작 전 확인에서 아무것도 바꾸지 않고 멈춘다
     // 갑각벌레 [방어, 공격, 방어, 공격] / 분노버섯 [공격, 자기 강화, 공격, 공격] / 주술사 [아군 강화, 공격, 아군 회복]
     internal static readonly EnemyStatSet[] OriginalEnemyStats =
     {
@@ -2366,6 +2368,67 @@ public static class AutoPlayMenu
                     }
                 }
             }
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Phase 13-D 마무리 (Docs/53): T1b 정식 적용 뒤 판 단위 검증 (읽기만 한다)
+    // 정식 에셋(T1b)으로 돌린 맵 경로 봇(Auto Play Map Routes (Phase 13-C))의 가장 최근 _13C 폴더를
+    // 3차 측정 T1b 폴더와 시드별로 비교한다 (위·아래 × 수비·공격 × 회복·강화 × 200판 = 1,600판, RunSummary의 Result·FinalHp)
+    // ---------------------------------------------------------------
+
+    private const string CompareT1bName = "Compare Map Routes with 13-C3 T1b (Phase 13-D)";
+
+    [MenuItem("Tools/Math Roguelike/" + CompareT1bName)]
+    public static void CompareMapRoutesWithThirdT1b()
+    {
+        string exp = "[검증 13-D T1b] ";
+        string botRoot = Path.Combine(Application.persistentDataPath, "RunStats_Bot");
+        string thirdRoot = Path.Combine(botRoot, ThirdMeasureFolder, EnemyVersionT1b.name);
+        if (!Directory.Exists(thirdRoot))
+        {
+            Debug.LogError(exp + "3차 측정 T1b 기록 폴더가 없다: " + thirdRoot);
+            return;
+        }
+
+        // 이름이 "_13C"로 끝나는 가장 최근 폴더 (폴더 이름 앞부분이 날짜·시각이라 이름 순 = 시간 순)
+        List<string> candidates = new List<string>();
+        foreach (string dir in Directory.GetDirectories(botRoot))
+        {
+            if (Path.GetFileName(dir).EndsWith("_13C"))
+            {
+                candidates.Add(dir);
+            }
+        }
+        candidates.Sort(System.StringComparer.Ordinal);
+        if (candidates.Count == 0 || Path.GetFileName(candidates[candidates.Count - 1]) == FirstMeasureFolder)
+        {
+            Debug.LogError(exp + "새로 돌린 맵 경로 봇 기록(_13C)이 없다. Auto Play Map Routes (Phase 13-C)를 먼저 실행하자. (1차 측정 폴더 "
+                           + FirstMeasureFolder + "는 비교하지 않는다)");
+            return;
+        }
+        string latestRoot = candidates[candidates.Count - 1];
+
+        int comparedAll = 0;
+        int differentAll = 0;
+        foreach (RouteResult item in MakeCandidateRoutes(latestRoot))
+        {
+            int compared, different;
+            CompareWithThirdMeasure(item, thirdRoot, RunsPerCondition, out compared, out different, exp);
+            Debug.Log(exp + item.label + " 경로: " + compared + "판 중 불일치 " + different);
+            comparedAll += compared;
+            differentAll += different;
+        }
+
+        string message = exp + "정식 에셋 맵 경로 봇 " + Path.GetFileName(latestRoot) + " vs 3차 " + ThirdMeasureFolder + "/T1b (판별 결과·최종 HP): "
+                         + comparedAll + "판 중 불일치 " + differentAll;
+        if (differentAll == 0 && comparedAll == 2 * 2 * 2 * RunsPerCondition)
+        {
+            Debug.Log(message + " → 일치");
+        }
+        else
+        {
+            Debug.LogError(message + " → 확인 필요");
         }
     }
 

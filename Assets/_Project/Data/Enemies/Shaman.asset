@@ -13,15 +13,15 @@ MonoBehaviour:
   m_Name: Shaman
   m_EditorClassIdentifier: Assembly-CSharp::EnemyData
   enemyName: "\uC8FC\uC220\uC0AC"
-  maxHp: 26
+  maxHp: 30
   portrait: {fileID: 0}
   actionPattern:
   - type: 3
-    value: 2
+    value: 3
     statusEffect: 1
     duration: 2
   - type: 0
-    value: 4
+    value: 7
     statusEffect: 0
     duration: 0
   - type: 4
